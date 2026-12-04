@@ -7,7 +7,7 @@
 -- laid out as Qt's own installer lays them out.
 PLUGIN = {
     name = "qt",
-    version = "2.0.0",
+    version = "3.0.0",
     description = "Install Qt's prebuilt builds and modules with aqtinstall, in Qt's own layout",
     homepage = "https://github.com/omergoktas/mise-qt",
     license = "MIT",

@@ -48,7 +48,7 @@ Every build of a version lies in one install folder, as `<install folder>/<versi
 
 ## What It Hands On
 
-- **`QT_VERSION_DIR`:** the version's folder, which holds its builds, with forward slashes on every system, so a build is `$QT_VERSION_DIR/<folder>`. CMake takes `$QT_VERSION_DIR/<folder>` as `CMAKE_PREFIX_PATH` or `QT_HOST_PATH`, or a mobile build's toolchain file, `$QT_VERSION_DIR/<folder>/lib/cmake/Qt6/qt.toolchain.cmake`.
+- **`QT_HOME`:** the version's folder, which holds its builds, with forward slashes on every system, so a build is `$QT_HOME/<folder>`. CMake takes `$QT_HOME/<folder>` as `CMAKE_PREFIX_PATH` or `QT_HOST_PATH`, or a mobile build's toolchain file, `$QT_HOME/<folder>/lib/cmake/Qt6/qt.toolchain.cmake`. The name follows `JAVA_HOME` and `ANDROID_HOME`; `QT_DIR` would steer CMake's `find_package(QT NAMES Qt6 Qt5)`, which reads an environment `<PackageName>_DIR`.
 - **`PATH`:** the `bin` folder of each desktop build the options name. An Android, iOS or WebAssembly build's programs are not for this machine, so they stay off `PATH`.
 
 ## aqtinstall

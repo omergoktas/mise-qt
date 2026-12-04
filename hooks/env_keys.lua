@@ -2,16 +2,18 @@
 -- SPDX-License-Identifier: MIT
 -- Copyright (c) 2026 Ömer Göktaş
 
--- Hands on the version's folder, which holds its builds, as QT_VERSION_DIR,
--- with forward slashes on every system, so a build is
--- $QT_VERSION_DIR/<folder>, and puts the bin folder of each desktop build the
--- options ask for on PATH; an Android, iOS or WebAssembly build's programs
--- are not for this machine.
+-- Hands on the version's folder, which holds its builds, as QT_HOME, with
+-- forward slashes on every system, so a build is $QT_HOME/<folder>, and puts
+-- the bin folder of each desktop build the options ask for on PATH; an
+-- Android, iOS or WebAssembly build's programs are not for this machine. The
+-- name follows JAVA_HOME and ANDROID_HOME. It is not QT_DIR, which CMake's
+-- find_package(QT NAMES Qt6 Qt5) would read as a search path, nor
+-- QT_ROOT_DIR, which install-qt-action sets to one build's folder.
 function PLUGIN:EnvKeys(ctx)
     local file = require("file")
     local qt = require("qt")
     local version_dir = file.join_path(ctx.path, ctx.version)
-    local keys = { { key = "QT_VERSION_DIR", value = (version_dir:gsub("\\", "/")) } }
+    local keys = { { key = "QT_HOME", value = (version_dir:gsub("\\", "/")) } }
     local ok, builds = pcall(qt.builds, ctx.options or {})
     for _, folder in ipairs(ok and builds or {}) do
         if qt.is_desktop(folder) then
