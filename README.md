@@ -6,13 +6,13 @@ A [mise](https://mise.jdx.dev) tool plugin that installs Qt's prebuilt builds an
 
 ```toml
 [plugins]
-qt = "https://github.com/omergoktas/mise-qt#<full commit SHA>"
+qt = "https://github.com/omergoktas/mise-qt/archive/<full commit SHA>.zip"
 
 [tools]
 qt = { version = "6.12.1", builds = ["macos", "android_arm64_v8a"], modules = ["qtimageformats", "qttasktree"] }
 ```
 
-Pin the plugin by a full commit SHA, as above, so every machine runs the same plugin code; `mise.lock` records the version alone.
+Pin the plugin by a full commit SHA, as above, so every machine runs the same plugin code; `mise.lock` records the version alone. The archive URL needs no git on the machine, which a `#<commit>` git URL does. mise keeps an installed plugin when its URL changes, so after moving the pin, run `mise plugins install --force qt <new URL>` on each machine.
 
 The tool fits a task's own `tools` as well as `[tools]`. Each task can name the builds it needs:
 
