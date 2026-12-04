@@ -1,0 +1,128 @@
+-- mise-qt, https://github.com/omergoktas/mise-qt
+-- SPDX-License-Identifier: MIT
+-- Copyright (c) 2026 Ömer Göktaş
+
+-- What a Qt build's folder name says about it, its options, and the record
+-- of what an install holds, which the hooks share.
+
+local file = require("file")
+local json = require("json")
+
+local M = {}
+
+-- The file in a tool's install folder that records the install.
+local RECORD = ".mise-qt.json"
+
+-- The target a Qt build is for, which aqtinstall takes beside the folder:
+-- android, ios or wasm, read from the folder's name, or else desktop.
+function M.target(folder)
+    for _, target in ipairs({ "android", "ios", "wasm" }) do
+        if folder:sub(1, #target) == target then
+            return target
+        end
+    end
+    return "desktop"
+end
+
+-- Whether a build runs on the machine itself, rather than on a phone or in a
+-- browser, so that its programs belong on PATH.
+function M.is_desktop(folder)
+    return M.target(folder) == "desktop"
+end
+
+-- The name Qt's servers keep a build's versions under, for listing them:
+-- Android and WebAssembly builds under all_os, iOS under mac, and a desktop
+-- build under the system and architecture its folder names, such as
+-- windows_arm64 for msvc2022_arm64. A folder that names neither takes this
+-- machine's.
+function M.listing_host(folder)
+    local target = M.target(folder)
+    if target == "android" or target == "wasm" then
+        return "all_os"
+    elseif target == "ios" or folder == "macos" or folder:match("^clang_") then
+        return "mac"
+    end
+    local arm = folder:match("arm64") ~= nil
+    if folder:match("^msvc") or folder:match("mingw") then
+        return arm and "windows_arm64" or "windows"
+    elseif folder:match("^gcc") or folder:match("^linux") then
+        return arm and "linux_arm64" or "linux"
+    end
+    local own = ({ darwin = "mac", linux = "linux", windows = "windows" })[RUNTIME.osType]
+    if own ~= "mac" and RUNTIME.archType == "arm64" then
+        own = own .. "_arm64"
+    end
+    return own
+end
+
+-- The desktop build that an Android, iOS or WebAssembly build runs its
+-- tools from: the host_folder option, or else this machine's usual one.
+function M.host_folder(options)
+    if options and type(options.host_folder) == "string" and options.host_folder ~= "" then
+        return options.host_folder
+    end
+    local arm = RUNTIME.archType == "arm64"
+    if RUNTIME.osType == "darwin" then
+        return "macos"
+    elseif RUNTIME.osType == "linux" then
+        return arm and "gcc_arm64" or "gcc_64"
+    end
+    return arm and "msvc2022_arm64" or "msvc2022_64"
+end
+
+-- The add-on modules an install asks for, sorted, each once: the modules
+-- option, a list or a string of names separated by spaces or commas.
+function M.modules(options)
+    local value = options and options.modules
+    local names, seen = {}, {}
+    local function add(name)
+        if name ~= "" and not seen[name] then
+            seen[name] = true
+            table.insert(names, name)
+        end
+    end
+    if type(value) == "table" then
+        for _, name in ipairs(value) do
+            add(tostring(name))
+        end
+    elseif type(value) == "string" then
+        for name in value:gmatch("[^%s,]+") do
+            add(name)
+        end
+    end
+    table.sort(names)
+    return names
+end
+
+-- The folder of an installed build, laid out as Qt's own installer lays it
+-- out: <install>/<version>/<folder>.
+function M.build_dir(install_path, version, folder)
+    return file.join_path(install_path, version, folder)
+end
+
+-- The name of the variable that hands on a build's folder, such as
+-- QT_ANDROID_ARM64_V8A_DIR for android_arm64_v8a.
+function M.variable(folder)
+    return "QT_" .. folder:upper():gsub("[^%w]", "_") .. "_DIR"
+end
+
+-- Writes the record of an install.
+function M.write_record(install_path, record)
+    local handle, err = io.open(file.join_path(install_path, RECORD), "w")
+    if not handle then
+        error("cannot write the install's record: " .. tostring(err), 0)
+    end
+    handle:write(json.encode(record))
+    handle:close()
+end
+
+-- The record of an install, or nil.
+function M.read_record(install_path)
+    local path = file.join_path(install_path, RECORD)
+    if file.exists(path) then
+        return json.decode(file.read(path))
+    end
+    return nil
+end
+
+return M
