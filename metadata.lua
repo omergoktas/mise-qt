@@ -2,13 +2,17 @@
 -- SPDX-License-Identifier: MIT
 -- Copyright (c) 2026 Ömer Göktaş
 
--- A mise backend plugin that installs Qt's prebuilt builds, each as a tool
--- of its own named by the build's folder, such as qt:macos or
--- qt:android_arm64_v8a, with aqtinstall.
+-- A mise tool plugin that installs Qt's prebuilt builds with aqtinstall: one
+-- qt tool per Qt version, whose builds and add-on modules its options name,
+-- laid out as Qt's own installer lays them out.
 PLUGIN = {
     name = "qt",
-    version = "1.0.0",
-    description = "Install Qt's prebuilt builds, each as a tool of its own, with aqtinstall",
+    version = "2.0.0",
+    description = "Install Qt's prebuilt builds and modules with aqtinstall, in Qt's own layout",
     homepage = "https://github.com/omergoktas/mise-qt",
     license = "MIT",
+    -- PreInstall returns no URL: PostInstall installs with aqtinstall, which
+    -- checks every archive against Qt's own checksums, so `mise install
+    -- --locked` needs no URL in mise.lock.
+    downloads = false,
 }

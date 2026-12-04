@@ -2,15 +2,15 @@
 -- SPDX-License-Identifier: MIT
 -- Copyright (c) 2026 Ömer Göktaş
 
--- What a Qt build's folder name says about it, its options, and the record
--- of what an install holds, which the hooks share.
+-- What a Qt build's folder name says about it, the tool's options, and the
+-- record of what an install holds, which the hooks share.
 
 local file = require("file")
 local json = require("json")
 
 local M = {}
 
--- The file in a tool's install folder that records the install.
+-- The file in the install folder that records its builds and their modules.
 local RECORD = ".mise-qt.json"
 
 -- The target a Qt build is for, which aqtinstall takes beside the folder:
@@ -30,24 +30,9 @@ function M.is_desktop(folder)
     return M.target(folder) == "desktop"
 end
 
--- The name Qt's servers keep a build's versions under, for listing them:
--- Android and WebAssembly builds under all_os, iOS under mac, and a desktop
--- build under the system and architecture its folder names, such as
--- windows_arm64 for msvc2022_arm64. A folder that names neither takes this
--- machine's.
-function M.listing_host(folder)
-    local target = M.target(folder)
-    if target == "android" or target == "wasm" then
-        return "all_os"
-    elseif target == "ios" or folder == "macos" or folder:match("^clang_") then
-        return "mac"
-    end
-    local arm = folder:match("arm64") ~= nil
-    if folder:match("^msvc") or folder:match("mingw") then
-        return arm and "windows_arm64" or "windows"
-    elseif folder:match("^gcc") or folder:match("^linux") then
-        return arm and "linux_arm64" or "linux"
-    end
+-- The name Qt's servers keep this machine's desktop versions under, for
+-- listing them: mac, linux, linux_arm64, windows or windows_arm64.
+function M.listing_host()
     local own = ({ darwin = "mac", linux = "linux", windows = "windows" })[RUNTIME.osType]
     if own ~= "mac" and RUNTIME.archType == "arm64" then
         own = own .. "_arm64"
@@ -70,121 +55,71 @@ function M.host_folder(options)
     return arm and "msvc2022_arm64" or "msvc2022_64"
 end
 
--- The add-on modules an install asks for, sorted, each once: the modules
--- option, a list or a string of names separated by spaces or commas.
-function M.modules(options)
-    local value = options and options.modules
-    local names, seen = {}, {}
+-- A list option, given as a list or as one string of names separated by
+-- spaces or commas, each name once, in the order given.
+local function names(value)
+    local result, seen = {}, {}
     local function add(name)
+        name = tostring(name)
         if name ~= "" and not seen[name] then
             seen[name] = true
-            table.insert(names, name)
+            table.insert(result, name)
         end
     end
     if type(value) == "table" then
         for _, name in ipairs(value) do
-            add(tostring(name))
+            add(name)
         end
     elseif type(value) == "string" then
         for name in value:gmatch("[^%s,]+") do
             add(name)
         end
     end
-    table.sort(names)
-    return names
+    return result
 end
 
--- The folder of an installed build, laid out as Qt's own installer lays it
--- out: <install>/<version>/<folder>.
-function M.build_dir(install_path, version, folder)
-    return file.join_path(install_path, version, folder)
-end
-
--- The name of the variable that hands on a build's folder, such as
--- QT_ANDROID_ARM64_V8A_DIR for android_arm64_v8a.
-function M.variable(folder)
-    return "QT_" .. folder:upper():gsub("[^%w]", "_") .. "_DIR"
-end
-
--- The name of the small program each install puts on PATH, which prints the
--- build's folder, such as qt-macos-dir. A lazy tool names it in lazy_bins,
--- which mise needs for a tool whose build has no programs for this machine.
-function M.program_name(folder)
-    return "qt-" .. folder .. "-dir"
-end
-
--- Writes that program into the install folder's bin: a shell script, or a
--- batch file on Windows.
-function M.write_program(install_path, folder, build)
-    local bin = file.join_path(install_path, "bin")
-    file.mkdir(bin)
-    local windows = RUNTIME.osType == "windows"
-    local path = file.join_path(bin, M.program_name(folder) .. (windows and ".cmd" or ""))
-    local handle, err = io.open(path, "w")
-    if not handle then
-        error("cannot write " .. path .. ": " .. tostring(err), 0)
+-- The builds the options ask for, desktop builds first, since a mobile
+-- build runs its tools through one. Stops when the option is missing.
+function M.builds(options)
+    local requested = names(options and options.builds)
+    if #requested == 0 then
+        error('the qt tool needs the builds option, such as builds = ["macos"]', 0)
     end
-    if windows then
-        handle:write("@echo " .. build .. "\n")
-    else
-        handle:write("#!/bin/sh\nprintf '%s\\n' '" .. build:gsub("'", "'\\''") .. "'\n")
-    end
-    handle:close()
-    if not windows then
-        require("cmd").exec("chmod 755 '" .. path:gsub("'", "'\\''") .. "'")
-    end
-end
-
--- The folder of an installed desktop build of a version, or nil: through
--- its qt-<folder>-dir program, when a tool's depends puts it on PATH, or else
--- through `mise where`.
-function M.find_host_build(host_folder, version)
-    local cmd = require("cmd")
-    local candidates = {}
-    local ok, out = pcall(cmd.exec, M.program_name(host_folder))
-    if ok then
-        table.insert(candidates, (out:gsub("%s+$", "")))
-    end
-    ok, out = pcall(cmd.exec, "mise where qt:" .. host_folder .. "@" .. version)
-    if ok then
-        table.insert(candidates, file.join_path((out:gsub("%s+$", "")), version, host_folder))
-    end
-    for _, candidate in ipairs(candidates) do
-        if candidate ~= "" and file.exists(file.join_path(candidate, "bin")) then
-            return candidate
+    local ordered = {}
+    for _, desktop_first in ipairs({ true, false }) do
+        for _, folder in ipairs(requested) do
+            if M.is_desktop(folder) == desktop_first then
+                table.insert(ordered, folder)
+            end
         end
     end
-    return nil
+    return ordered
 end
 
--- Links the desktop build into a mobile build's install folder, as
--- <install>/<version>/<host folder>, where aqtinstall's qmake and qtpaths
--- scripts and target_qt.conf look for it, as in Qt's own installer layout: a
--- symbolic link, or on Windows a directory junction, which needs no
--- administrator rights.
-function M.link_host_build(install_path, version, host_folder, host_build)
-    local link = file.join_path(install_path, version, host_folder)
-    if RUNTIME.osType == "windows" then
-        require("cmd").exec('mklink /J "' .. link .. '" "' .. host_build:gsub("/", "\\") .. '"')
-    else
-        file.symlink(host_build, link)
-    end
+-- The add-on modules the options ask for.
+function M.modules(options)
+    return names(options and options.modules)
 end
 
--- Removes that link, never what it leads to: rmdir on Windows removes a
--- junction alone, and file.remove never follows a symbolic link.
-function M.unlink_host_build(install_path, version, host_folder)
-    local link = file.join_path(install_path, version, host_folder)
-    if RUNTIME.osType == "windows" then
-        pcall(require("cmd").exec, 'rmdir "' .. link .. '"')
-    else
-        pcall(file.remove, link)
+-- The folder of one build: <install>/<version>/<folder>.
+function M.build_dir(root, version, folder)
+    return file.join_path(root, version, folder)
+end
+
+-- The record of an install: { builds = { [folder] = { module, ... } } }.
+function M.read_record(root)
+    local path = file.join_path(root, RECORD)
+    if file.exists(path) then
+        local record = json.decode(file.read(path))
+        record.builds = record.builds or {}
+        return record
     end
+    return { builds = {} }
 end
 
 -- Writes the record of an install.
-function M.write_record(install_path, record)
-    local handle, err = io.open(file.join_path(install_path, RECORD), "w")
+function M.write_record(root, record)
+    local handle, err = io.open(file.join_path(root, RECORD), "w")
     if not handle then
         error("cannot write the install's record: " .. tostring(err), 0)
     end
@@ -192,13 +127,23 @@ function M.write_record(install_path, record)
     handle:close()
 end
 
--- The record of an install, or nil.
-function M.read_record(install_path)
-    local path = file.join_path(install_path, RECORD)
-    if file.exists(path) then
-        return json.decode(file.read(path))
+-- The modules a build lacks of those asked for, or nil when the build
+-- itself is missing.
+function M.lacks(root, version, record, folder, modules)
+    local has = record.builds[folder]
+    if not has or not file.exists(file.join_path(M.build_dir(root, version, folder), "bin")) then
+        return nil
     end
-    return nil
+    local present, missing = {}, {}
+    for _, module in ipairs(has) do
+        present[module] = true
+    end
+    for _, module in ipairs(modules) do
+        if not present[module] then
+            table.insert(missing, module)
+        end
+    end
+    return missing
 end
 
 return M
