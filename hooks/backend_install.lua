@@ -49,6 +49,17 @@ function PLUGIN:BackendInstall(ctx)
     if not file.exists(file.join_path(build, "bin")) then
         error("aqt finished, but " .. build .. " has no bin folder", 0)
     end
+    if host_folder then
+        local host_build = qt.find_host_build(host_folder, version)
+        if host_build then
+            qt.link_host_build(ctx.install_path, version, host_folder, host_build)
+        else
+            log.warn(
+                "no desktop build qt:" .. host_folder .. "@" .. version .. " is installed, so this build's qmake "
+                    .. "and qtpaths cannot run; install it, then run: mise install --force qt:" .. folder .. "@" .. version
+            )
+        end
+    end
     qt.write_program(ctx.install_path, folder, build)
     qt.write_record(ctx.install_path, {
         folder = folder,

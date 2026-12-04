@@ -135,6 +135,53 @@ function M.write_program(install_path, folder, build)
     end
 end
 
+-- The folder of an installed desktop build of a version, or nil: through
+-- its qt-<folder>-dir program, when a tool's depends puts it on PATH, or else
+-- through `mise where`.
+function M.find_host_build(host_folder, version)
+    local cmd = require("cmd")
+    local candidates = {}
+    local ok, out = pcall(cmd.exec, M.program_name(host_folder))
+    if ok then
+        table.insert(candidates, (out:gsub("%s+$", "")))
+    end
+    ok, out = pcall(cmd.exec, "mise where qt:" .. host_folder .. "@" .. version)
+    if ok then
+        table.insert(candidates, file.join_path((out:gsub("%s+$", "")), version, host_folder))
+    end
+    for _, candidate in ipairs(candidates) do
+        if candidate ~= "" and file.exists(file.join_path(candidate, "bin")) then
+            return candidate
+        end
+    end
+    return nil
+end
+
+-- Links the desktop build into a mobile build's install folder, as
+-- <install>/<version>/<host folder>, where aqtinstall's qmake and qtpaths
+-- scripts and target_qt.conf look for it, as in Qt's own installer layout: a
+-- symbolic link, or on Windows a directory junction, which needs no
+-- administrator rights.
+function M.link_host_build(install_path, version, host_folder, host_build)
+    local link = file.join_path(install_path, version, host_folder)
+    if RUNTIME.osType == "windows" then
+        require("cmd").exec('mklink /J "' .. link .. '" "' .. host_build:gsub("/", "\\") .. '"')
+    else
+        file.symlink(host_build, link)
+    end
+end
+
+-- Removes that link, never what it leads to: rmdir on Windows removes a
+-- junction alone, and file.remove never follows a symbolic link.
+function M.unlink_host_build(install_path, version, host_folder)
+    local link = file.join_path(install_path, version, host_folder)
+    if RUNTIME.osType == "windows" then
+        pcall(require("cmd").exec, 'rmdir "' .. link .. '"')
+    else
+        pcall(file.remove, link)
+    end
+end
+
 -- Writes the record of an install.
 function M.write_record(install_path, record)
     local handle, err = io.open(file.join_path(install_path, RECORD), "w")

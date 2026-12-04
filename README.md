@@ -47,7 +47,7 @@ To install a build only when a kit needs it, make it lazy, waiting on its `qt-<f
 "qt:android_arm64_v8a" = { version = "6.12.1", lazy = true, lazy_bins = ["qt-android_arm64_v8a-dir"] }
 ```
 
-Each build lies in its tool's own install folder, as `<install folder>/<version>/<folder>`. So an Android, iOS or WebAssembly build's own `qmake` and `qt-cmake` scripts, which look for their desktop build beside them, do not find it. Build such a build with CMake and `QT_HOST_PATH` set to the desktop build's `QT_<FOLDER>_DIR`, as Qt's documentation recommends anyway.
+Each build lies in its tool's own install folder, as `<install folder>/<version>/<folder>`. An Android, iOS or WebAssembly build runs its `qmake` and `qtpaths` through the desktop build of the same version, which its scripts look for beside it, as in Qt's own installer layout. So its install links the desktop build in there, as `<install folder>/<version>/<host_folder>`: a symbolic link, or on Windows a directory junction, which needs no administrator rights. Install the desktop build first, or install the mobile build again with `--force` afterwards; the install warns when it finds none. It finds the desktop build through its `qt-<folder>-dir` program or `mise where`. Removing the mobile build removes the link first, never the desktop build. Build a mobile build with CMake and `QT_HOST_PATH` set to the desktop build's `QT_<FOLDER>_DIR`.
 
 ## aqtinstall
 
