@@ -39,7 +39,13 @@ A Qt build finds its modules only inside its own folder, so modules are an optio
 ## What It Hands On
 
 - **`QT_<FOLDER>_DIR`:** the build's folder, with forward slashes on every system, such as `QT_MACOS_DIR` or `QT_ANDROID_ARM64_V8A_DIR`. CMake takes it as `CMAKE_PREFIX_PATH`, as `QT_HOST_PATH` or, for a mobile build, through its toolchain file, `$QT_<FOLDER>_DIR/lib/cmake/Qt6/qt.toolchain.cmake`.
-- **`PATH`:** a desktop build's `bin` folder. An Android, iOS or WebAssembly build's programs are not for this machine, so they stay off `PATH`.
+- **`PATH`:** the install's own `bin` folder, with `qt-<folder>-dir`, which prints the build's folder, and a desktop build's `bin` folder. An Android, iOS or WebAssembly build's programs are not for this machine, so they stay off `PATH`.
+
+To install a build only when a kit needs it, make it lazy, waiting on its `qt-<folder>-dir`, since mise wants a program to wait on and a mobile build has none for this machine:
+
+```toml
+"qt:android_arm64_v8a" = { version = "6.12.1", lazy = true, lazy_bins = ["qt-android_arm64_v8a-dir"] }
+```
 
 Each build lies in its tool's own install folder, as `<install folder>/<version>/<folder>`. So an Android, iOS or WebAssembly build's own `qmake` and `qt-cmake` scripts, which look for their desktop build beside them, do not find it. Build such a build with CMake and `QT_HOST_PATH` set to the desktop build's `QT_<FOLDER>_DIR`, as Qt's documentation recommends anyway.
 

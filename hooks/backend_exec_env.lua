@@ -3,17 +3,21 @@
 -- Copyright (c) 2026 Ömer Göktaş
 
 -- Hands on an installed build's folder as QT_<FOLDER>_DIR, such as
--- QT_MACOS_DIR, with forward slashes on every system, and puts a desktop
--- build's bin folder on PATH; an Android, iOS or WebAssembly build's programs
--- are not for this machine. Warns when the install lacks a module the tool's
--- options now ask for, since mise reinstalls a tool only when told to.
+-- QT_MACOS_DIR, with forward slashes on every system, puts the install's own
+-- bin, which holds qt-<folder>-dir, on PATH, and a desktop build's bin folder
+-- after it; an Android, iOS or WebAssembly build's programs are not for this
+-- machine. Warns when the install lacks a module the tool's options now ask
+-- for, since mise reinstalls a tool only when told to.
 function PLUGIN:BackendExecEnv(ctx)
     local file = require("file")
     local log = require("log")
     local qt = require("qt")
     local folder = ctx.tool
     local build = qt.build_dir(ctx.install_path, ctx.version, folder)
-    local env_vars = { { key = qt.variable(folder), value = (build:gsub("\\", "/")) } }
+    local env_vars = {
+        { key = qt.variable(folder), value = (build:gsub("\\", "/")) },
+        { key = "PATH", value = file.join_path(ctx.install_path, "bin") },
+    }
     if qt.is_desktop(folder) then
         table.insert(env_vars, { key = "PATH", value = file.join_path(build, "bin") })
     end

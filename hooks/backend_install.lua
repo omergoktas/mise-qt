@@ -49,6 +49,7 @@ function PLUGIN:BackendInstall(ctx)
     if not file.exists(file.join_path(build, "bin")) then
         error("aqt finished, but " .. build .. " has no bin folder", 0)
     end
+    qt.write_program(ctx.install_path, folder, build)
     qt.write_record(ctx.install_path, {
         folder = folder,
         version = version,

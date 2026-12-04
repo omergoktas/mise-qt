@@ -106,6 +106,35 @@ function M.variable(folder)
     return "QT_" .. folder:upper():gsub("[^%w]", "_") .. "_DIR"
 end
 
+-- The name of the small program each install puts on PATH, which prints the
+-- build's folder, such as qt-macos-dir. A lazy tool names it in lazy_bins,
+-- which mise needs for a tool whose build has no programs for this machine.
+function M.program_name(folder)
+    return "qt-" .. folder .. "-dir"
+end
+
+-- Writes that program into the install folder's bin: a shell script, or a
+-- batch file on Windows.
+function M.write_program(install_path, folder, build)
+    local bin = file.join_path(install_path, "bin")
+    file.mkdir(bin)
+    local windows = RUNTIME.osType == "windows"
+    local path = file.join_path(bin, M.program_name(folder) .. (windows and ".cmd" or ""))
+    local handle, err = io.open(path, "w")
+    if not handle then
+        error("cannot write " .. path .. ": " .. tostring(err), 0)
+    end
+    if windows then
+        handle:write("@echo " .. build .. "\n")
+    else
+        handle:write("#!/bin/sh\nprintf '%s\\n' '" .. build:gsub("'", "'\\''") .. "'\n")
+    end
+    handle:close()
+    if not windows then
+        require("cmd").exec("chmod 755 '" .. path:gsub("'", "'\\''") .. "'")
+    end
+end
+
 -- Writes the record of an install.
 function M.write_record(install_path, record)
     local handle, err = io.open(file.join_path(install_path, RECORD), "w")
