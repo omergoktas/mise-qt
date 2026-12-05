@@ -46,14 +46,25 @@ local releases = {
     },
 }
 
--- Quotes a value as one argument for the shell that cmd.exec starts: sh on
--- Linux and macOS, cmd on Windows, where no argument this plugin passes holds
--- a double quote.
-function M.quote(value)
-    if RUNTIME.osType == "windows" then
-        return '"' .. value .. '"'
+-- Runs a program with the arguments given, each passed exactly as it is, and
+-- returns what it printed. Raises with the program's own messages when it
+-- fails. Needs at least one argument.
+--
+-- cmd.exec takes shell code, which it runs with sh -c, or cmd /C on Windows,
+-- so every value would need quoting for that shell. Its shell option, from
+-- mise 2026.12.2 on, names the program mise starts in place of that shell,
+-- with the option's other items as the program's first arguments and the
+-- command string as its last. So the program and all arguments but the last
+-- go into the option, and the last argument stands in for the command: mise
+-- starts the program itself, and no shell reads the values in between. On
+-- Windows, Rust's standard library, which mise starts it with, quotes each
+-- argument the way Windows programs read their command line back.
+local function exec(program, arguments)
+    local shell = { program }
+    for index = 1, #arguments - 1 do
+        table.insert(shell, arguments[index])
     end
-    return "'" .. (value:gsub("'", "'\\''")) .. "'"
+    return cmd.exec(arguments[#arguments], { shell = shell })
 end
 
 -- Returns the path of the aqt program, downloading and checking it first
@@ -76,7 +87,7 @@ function M.program(fallback_folder)
     http.download_file({ url = url }, partial)
     checksum.verify(partial, "sha256:" .. release.sha256)
     if RUNTIME.osType ~= "windows" then
-        cmd.exec("chmod 755 " .. M.quote(partial))
+        exec("chmod", { "755", partial })
     end
     if file.exists(program) then
         file.remove(program)
@@ -85,14 +96,10 @@ function M.program(fallback_folder)
     return program
 end
 
--- Runs aqt with the arguments given, each quoted here, and returns what it
--- printed. Raises with aqt's own messages when it fails.
+-- Runs aqt with the arguments given and returns what it printed. Raises with
+-- aqt's own messages when it fails.
 function M.run(program, arguments)
-    local words = { M.quote(program) }
-    for _, argument in ipairs(arguments) do
-        table.insert(words, M.quote(argument))
-    end
-    return cmd.exec(table.concat(words, " "))
+    return exec(program, arguments)
 end
 
 return M

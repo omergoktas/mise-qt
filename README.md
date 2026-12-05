@@ -57,7 +57,7 @@ The plugin downloads the aqtinstall release it was written for, 4.4.3, into its 
 
 ## Requirements
 
-mise 2026.12.2 or newer, the version it was tested with, on Linux, macOS or Windows, each on AMD64 or ARM64.
+mise 2026.12.2 or newer, whose `cmd.exec` takes the `shell` option that the plugin starts its programs with, on Linux, macOS or Windows, each on AMD64 or ARM64.
 
 ## Testing
 
