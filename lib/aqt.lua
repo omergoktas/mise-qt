@@ -15,50 +15,40 @@ local log = require("log")
 
 local M = {}
 
-M.version = "4.4.3"
+M.version = "5.0.0"
 
 -- Each release file by mise's system and architecture names, with its
 -- SHA-256, which GitHub reports for the release's assets.
 local releases = {
     ["linux-amd64"] = {
         name = "aqt-linux-amd64",
-        sha256 = "33bf8d88a2921f74412ca361476652acf30035df9105f0446d13a2e0eadc18af",
+        sha256 = "662a20280ad7c7b928d6f84dea4b40e0a533c7da37f80f591ecd9d8b494fa2be",
     },
     ["linux-arm64"] = {
         name = "aqt-linux-arm64",
-        sha256 = "6d0036aeadc7e5dd038fc2eb87c1c9c07e968f109d2162870fc99e9c95571f1d",
+        sha256 = "2cacbd20d32fad5efc82ae5b51bdf000c3998fb213af4aa42e73d1ed0fe4e539",
     },
     ["darwin-amd64"] = {
         name = "aqt-macos-amd64",
-        sha256 = "970b4111c2c381d58f84fd26fe0d75b881689cae7bb4cb01bc228c76456f7f61",
+        sha256 = "0539f79bffc3255430bb7ad7477b92f7f28cbc61d4f03daf80c27883344a85d7",
     },
     ["darwin-arm64"] = {
         name = "aqt-macos-arm64",
-        sha256 = "26f9fcd01dd76080e6b4655a9086d16ac43f462c742d4670a0a529553f03473a",
+        sha256 = "bb22d62a786da2052bc7a5f829db5a39e8c01ebd3553e8e9c45cba837c2f4a33",
     },
     ["windows-amd64"] = {
         name = "aqt-windows-amd64.exe",
-        sha256 = "17b2f632efe69c1d6ed97c42f7e853d22a0576669e77d42c7443099f9f114067",
+        sha256 = "a17260320f04da4beb0ee1b94f4ce2e445da78ca963b00e140c72ac8f3a0d6d9",
     },
     ["windows-arm64"] = {
         name = "aqt-windows-arm64.exe",
-        sha256 = "f4c675dea37d010c48db3db0a9a07c84ac2029e1e1e1a3d7a433bcc0d30ee12e",
+        sha256 = "fa1243869a23678c6c5833665949e85c346e2c97c4095ad876d9a956b6994c66",
     },
 }
 
 -- Runs a program with the arguments given, each passed exactly as it is, and
 -- returns what it printed. Raises with the program's own messages when it
 -- fails. Needs at least one argument.
---
--- cmd.exec takes shell code, which it runs with sh -c, or cmd /C on Windows,
--- so every value would need quoting for that shell. Its shell option, from
--- mise 2026.12.2 on, names the program mise starts in place of that shell,
--- with the option's other items as the program's first arguments and the
--- command string as its last. So the program and all arguments but the last
--- go into the option, and the last argument stands in for the command: mise
--- starts the program itself, and no shell reads the values in between. On
--- Windows, Rust's standard library, which mise starts it with, quotes each
--- argument the way Windows programs read their command line back.
 local function exec(program, arguments)
     local shell = { program }
     for index = 1, #arguments - 1 do
@@ -77,6 +67,7 @@ function M.program(fallback_folder)
         error("aqtinstall has no build for " .. RUNTIME.osType .. " on " .. RUNTIME.archType, 0)
     end
     local folder = file.join_path(RUNTIME.cacheDirPath or fallback_folder, "aqt", M.version)
+    file.mkdir(folder)
     local program = file.join_path(folder, RUNTIME.osType == "windows" and "aqt.exe" or "aqt")
     if file.exists(program) and pcall(checksum.verify, program, "sha256:" .. release.sha256) then
         return program

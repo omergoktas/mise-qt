@@ -34,18 +34,17 @@ end
 -- listing them: mac, linux, linux_arm64, windows or windows_arm64.
 function M.listing_host()
     local own = ({ darwin = "mac", linux = "linux", windows = "windows" })[RUNTIME.osType]
+    if not own then
+        error("unsupported host OS: " .. tostring(RUNTIME.osType), 0)
+    end
     if own ~= "mac" and RUNTIME.archType == "arm64" then
         own = own .. "_arm64"
     end
     return own
 end
 
--- The desktop build that an Android, iOS or WebAssembly build runs its
--- tools from: the host_folder option, or else this machine's usual one.
-function M.host_folder(options)
-    if options and type(options.host_folder) == "string" and options.host_folder ~= "" then
-        return options.host_folder
-    end
+-- This machine's default desktop Qt build folder.
+function M.default_host_folder()
     local arm = RUNTIME.archType == "arm64"
     if RUNTIME.osType == "darwin" then
         return "macos"
@@ -57,10 +56,13 @@ end
 
 -- A list option, given as a list or as one string of names separated by
 -- spaces or commas, each name once, in the order given.
-local function names(value)
+local function names(value, expand_host)
     local result, seen = {}, {}
     local function add(name)
         name = tostring(name)
+        if expand_host and name == "host" then
+            name = M.default_host_folder()
+        end
         if name ~= "" and not seen[name] then
             seen[name] = true
             table.insert(result, name)
@@ -78,12 +80,20 @@ local function names(value)
     return result
 end
 
--- The builds the options ask for, desktop builds first, since a mobile
--- build runs its tools through one. Stops when the option is missing.
+-- The builds the options ask for, desktop builds first, since a mobile or
+-- WebAssembly build runs its tools through one. Defaults to the host desktop
+-- build when builds is omitted; "host" expands to this machine's default
+-- desktop folder.
 function M.builds(options)
-    local requested = names(options and options.builds)
+    if not options or options.builds == nil then
+        return { M.default_host_folder() }
+    end
+    local requested = names(options.builds, true)
     if #requested == 0 then
-        error('the qt tool needs the builds option, such as builds = ["macos"]', 0)
+        error(
+            'builds cannot be empty; omit it for the host desktop build, or name builds such as ["host", "android_arm64_v8a"]',
+            0
+        )
     end
     local ordered = {}
     for _, desktop_first in ipairs({ true, false }) do
@@ -96,9 +106,30 @@ function M.builds(options)
     return ordered
 end
 
+-- The desktop build that an Android, iOS or WebAssembly build runs its
+-- tools from: the host_folder option, a desktop build in builds (preferring
+-- this machine's default), or else this machine's default desktop build.
+function M.host_folder(options)
+    if options and type(options.host_folder) == "string" and options.host_folder ~= "" then
+        return options.host_folder == "host" and M.default_host_folder() or options.host_folder
+    end
+    local default_host = M.default_host_folder()
+    local fallback = nil
+    for _, folder in ipairs(M.builds(options)) do
+        if M.is_desktop(folder) then
+            if folder == default_host then
+                return folder
+            elseif not fallback then
+                fallback = folder
+            end
+        end
+    end
+    return fallback or default_host
+end
+
 -- The add-on modules the options ask for.
 function M.modules(options)
-    return names(options and options.modules)
+    return names(options and options.modules, false)
 end
 
 -- The folder of one build: <install>/<version>/<folder>.
@@ -111,7 +142,12 @@ function M.read_record(root)
     local path = file.join_path(root, RECORD)
     if file.exists(path) then
         local record = json.decode(file.read(path))
-        record.builds = record.builds or {}
+        if type(record) ~= "table" then
+            record = {}
+        end
+        if type(record.builds) ~= "table" then
+            record.builds = {}
+        end
         return record
     end
     return { builds = {} }
@@ -119,7 +155,7 @@ end
 
 -- Writes the record of an install.
 function M.write_record(root, record)
-    local handle, err = io.open(file.join_path(root, RECORD), "w")
+    local handle, err = io.open(file.join_path(root, RECORD), "wb")
     if not handle then
         error("cannot write the install's record: " .. tostring(err), 0)
     end
