@@ -84,6 +84,23 @@ function PLUGIN:PostInstall(ctx)
             table.insert(arguments, file.join_path(RUNTIME.cacheDirPath, "archives", version))
         end
         if archives ~= "all" then
+            -- Check archive names up front so an unknown one stops before anything runs.
+            local known, unknown = {}, {}
+            for name in aqt.run(aqt.program(root), { "list-doc", version }):gmatch("%S+") do
+                known[name] = true
+            end
+            for _, archive in ipairs(archives) do
+                if not known[archive] then
+                    table.insert(unknown, archive)
+                end
+            end
+            if #unknown > 0 then
+                error(
+                    "Qt " .. version .. "'s documentation has no archive named " .. table.concat(unknown, ", ")
+                        .. "; `aqt list-doc " .. version .. "` lists them",
+                    0
+                )
+            end
             table.insert(arguments, "--archives")
             for _, archive in ipairs(archives) do
                 table.insert(arguments, archive)
@@ -96,7 +113,10 @@ function PLUGIN:PostInstall(ctx)
             documented[name] = true
         end
         for _, module in ipairs(wanted) do
-            if documented[module] then
+            if module == "all" then
+                with_docs = { "all" }
+                break
+            elseif documented[module] then
                 table.insert(with_docs, module)
             end
         end

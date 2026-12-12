@@ -22,27 +22,27 @@ M.version = "5.0.0"
 local releases = {
     ["linux-amd64"] = {
         name = "aqt-linux-amd64",
-        sha256 = "95a01da0c68a44526630638d5f9c9ed6b49126e04a8de495daa4d5c9b3761364",
+        sha256 = "294e0a1eaf1b3c97dfd0040557db043847ec6557c1116427062bf8bab0e063ff",
     },
     ["linux-arm64"] = {
         name = "aqt-linux-arm64",
-        sha256 = "ae4514ce7bfca0b22dd5c7c88569942a4a897e605026d3833d3de359b2d75c43",
+        sha256 = "3d874116c2d2210d3754e21784eed1e27cd81a6a98b77b7aeff613a9dacfa312",
     },
     ["darwin-amd64"] = {
         name = "aqt-macos-amd64",
-        sha256 = "4dab859fa9be5cd50b85d5e62622b87180ee7cec98544254dfa019590ffb8f07",
+        sha256 = "835f1b1afa90ebf8dfe8efa8ebe3d97b4837ccb9d166f888bf7a558c2fdf36fe",
     },
     ["darwin-arm64"] = {
         name = "aqt-macos-arm64",
-        sha256 = "f51bc6c944f8f68c3d15ebde93d279109b9a00c999d38e2dad996665415f4ef4",
+        sha256 = "cc985f2d6911e793e37c1ddf8c1a9663fc7c9e378ebc9bf207f2380096ceec64",
     },
     ["windows-amd64"] = {
         name = "aqt-windows-amd64.exe",
-        sha256 = "3dfb2c115d1afe08da1bf711c7b4a65a73a5786265fef20c1559b40abac49b59",
+        sha256 = "0f0dd9eb226d0642f8f93c5eef9c65b135504835040421f46d26f1b5b5c8673e",
     },
     ["windows-arm64"] = {
         name = "aqt-windows-arm64.exe",
-        sha256 = "d8eb09506fca27511573c5c9b734b8ca67f006275e835686ec6bed6c660b1156",
+        sha256 = "e8f6cafcd7be1686ac8287dbaf25eef5f5d0a6386faff988f2e7dc1d55051c95",
     },
 }
 
