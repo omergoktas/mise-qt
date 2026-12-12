@@ -4,7 +4,8 @@
 
 -- Installs the builds and modules the options ask for that the install
 -- lacks, desktop builds first, each with aqtinstall into <install>/<version>,
--- where Qt's own installer puts them. mise runs this hook for a new install,
+-- where Qt's own installer puts them, and then the documentation asked for,
+-- into <install>/Docs/Qt-<version>. mise runs this hook for a new install,
 -- and again on an existing one whenever MiseInstallSatisfied finds something
 -- missing, so builds and modules accumulate as tasks ask for them. aqtinstall
 -- skips every archive a build already has and checks each new one against
@@ -68,5 +69,50 @@ function PLUGIN:PostInstall(ctx)
             record.aqtinstall = aqt.version
             qt.write_record(root, record)
         end
+    end
+
+    local docs = qt.docs(options)
+    if docs and qt.lacks_docs(root, version, record, docs, modules) then
+        -- What the install has and what is asked for, as with the modules.
+        local had = type(record.docs) == "table" and record.docs or {}
+        local archives = (docs == "all" or had.archives == "all") and "all" or qt.union(had.archives, docs)
+        local wanted = qt.union(had.modules, modules)
+        local arguments = { "install-doc", version, "--outputdir", root }
+        if RUNTIME.cacheDirPath then
+            table.insert(arguments, "--keep")
+            table.insert(arguments, "--archive-dest")
+            table.insert(arguments, file.join_path(RUNTIME.cacheDirPath, "archives", version))
+        end
+        if archives ~= "all" then
+            table.insert(arguments, "--archives")
+            for _, archive in ipairs(archives) do
+                table.insert(arguments, archive)
+            end
+        end
+        -- Not every module has documentation of its own, and aqt stops at
+        -- one that has none, so it is asked which have.
+        local documented, with_docs = {}, {}
+        for name in aqt.run(aqt.program(root), { "list-doc", version, "--modules" }):gmatch("%S+") do
+            documented[name] = true
+        end
+        for _, module in ipairs(wanted) do
+            if documented[module] then
+                table.insert(with_docs, module)
+            end
+        end
+        if #with_docs > 0 then
+            table.insert(arguments, "--modules")
+            for _, module in ipairs(with_docs) do
+                table.insert(arguments, module)
+            end
+        end
+        log.info("installing Qt " .. version .. "'s documentation")
+        aqt.run(aqt.program(root), arguments)
+        if not file.exists(qt.docs_dir(root, version)) then
+            error("aqt finished, but " .. qt.docs_dir(root, version) .. " is missing", 0)
+        end
+        record.docs = { archives = archives, modules = wanted }
+        record.aqtinstall = aqt.version
+        qt.write_record(root, record)
     end
 end

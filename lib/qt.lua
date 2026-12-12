@@ -132,12 +132,48 @@ function M.modules(options)
     return names(options and options.modules, false)
 end
 
+-- The documentation the options ask for: nil for none, "all" for all of
+-- Qt's own, or the names of its archives, as `aqt list-doc <version>` prints
+-- them. An option in a backend's brackets, such as [docs=true], is a string.
+function M.docs(options)
+    local value = options and options.docs
+    if value == true or value == "true" then
+        return "all"
+    elseif value == nil or value == false or value == "false" then
+        return nil
+    end
+    local archives = names(value, false)
+    return #archives > 0 and archives or nil
+end
+
 -- The folder of one build: <install>/<version>/<folder>.
 function M.build_dir(root, version, folder)
     return file.join_path(root, version, folder)
 end
 
--- The record of an install: { builds = { [folder] = { module, ... } } }.
+-- The folder of a version's documentation, where Qt's own installer puts
+-- it: <install>/Docs/Qt-<version>.
+function M.docs_dir(root, version)
+    return file.join_path(root, "Docs", "Qt-" .. version)
+end
+
+-- The names of both lists, each once, those of the first list first. A list
+-- that is missing counts as empty.
+function M.union(first, second)
+    local result, seen = {}, {}
+    for _, list in ipairs({ type(first) == "table" and first or {}, type(second) == "table" and second or {} }) do
+        for _, name in ipairs(list) do
+            if not seen[name] then
+                seen[name] = true
+                table.insert(result, name)
+            end
+        end
+    end
+    return result
+end
+
+-- The record of an install: { builds = { [folder] = { module, ... } } },
+-- with docs beside it once documentation is installed.
 function M.read_record(root)
     local path = file.join_path(root, RECORD)
     if file.exists(path) then
@@ -180,6 +216,41 @@ function M.lacks(root, version, record, folder, modules)
         end
     end
     return missing
+end
+
+-- Whether the install lacks any of the documentation asked for: the archives
+-- of Qt's own, or that of a module. The record holds what an install took,
+-- { archives = "all" or { name, ... }, modules = { module, ... } }, the
+-- modules that have no documentation of their own among them.
+function M.lacks_docs(root, version, record, docs, modules)
+    local has = record.docs
+    if type(has) ~= "table" or not file.exists(M.docs_dir(root, version)) then
+        return true
+    end
+    if has.archives ~= "all" then
+        if docs == "all" then
+            return true
+        end
+        local present = {}
+        for _, name in ipairs(type(has.archives) == "table" and has.archives or {}) do
+            present[name] = true
+        end
+        for _, name in ipairs(docs) do
+            if not present[name] then
+                return true
+            end
+        end
+    end
+    local covered = {}
+    for _, module in ipairs(type(has.modules) == "table" and has.modules or {}) do
+        covered[module] = true
+    end
+    for _, module in ipairs(modules) do
+        if not covered[module] then
+            return true
+        end
+    end
+    return false
 end
 
 return M

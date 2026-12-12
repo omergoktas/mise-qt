@@ -3,12 +3,12 @@
 -- Copyright (c) 2026 Ömer Göktaş
 
 -- A mise tool plugin that installs Qt's prebuilt builds with aqtinstall: one
--- qt tool per Qt version, whose builds and add-on modules its options name,
--- laid out as Qt's own installer lays them out.
+-- qt tool per Qt version, whose builds, add-on modules and documentation its
+-- options name, laid out as Qt's own installer lays them out.
 PLUGIN = {
     name = "qt",
-    version = "4.0.0",
-    description = "Install Qt's prebuilt builds and modules with aqtinstall, in Qt's own layout",
+    version = "4.1.0",
+    description = "Install Qt's prebuilt builds, modules and documentation with aqtinstall, in Qt's own layout",
     homepage = "https://github.com/omergoktas/mise-qt",
     license = "MIT",
     -- PreInstall returns no URL: PostInstall installs with aqtinstall, which

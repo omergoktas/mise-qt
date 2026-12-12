@@ -1,6 +1,6 @@
 # mise-qt
 
-A [mise](https://mise.jdx.dev) tool plugin that installs Qt's prebuilt builds and add-on modules with [aqtinstall](https://github.com/omergoktas/aqtinstall): one `qt` tool per Qt version, whose `builds` and `modules` options say what to install, laid out as Qt's own installer lays them out. A build is installed when a tool entry first asks for it, and stays: entries that ask for different builds share one install, which gains what each lacks.
+A [mise](https://mise.jdx.dev) tool plugin that installs Qt's prebuilt builds and add-on modules with [aqtinstall](https://github.com/omergoktas/aqtinstall): one `qt` tool per Qt version, whose `builds`, `modules` and `docs` options say what to install, laid out as Qt's own installer lays them out. A build is installed when a tool entry first asks for it, and stays: entries that ask for different builds share one install, which gains what each lacks.
 
 ## Use
 
@@ -47,11 +47,12 @@ The first task to run installs its builds, and the other adds its own to the sam
 
   An Android, iOS or WebAssembly build runs its tools through a desktop build of the same version, so name `"host"` (or an explicit desktop build) alongside it.
 - **`modules`:** the add-on modules, a list or one string of names separated by spaces or commas, such as `"qtimageformats qttasktree"`. aqtinstall lists a build's modules with `aqt list-qt <host> <target> --modules <version> <arch>`.
+- **`docs`:** the documentation of the version. `true` installs all of Qt's own, about 100 MB to download: for every module of a Qt build its pages, its `.index` file, which `qdoc` reads to link into that module, and its `.qch` help file, with `qdoc`'s shared settings. A list or one string of names, such as `"qt5 qtcore qtgui"`, installs only those archives of it, as `aqt list-doc <version>` names them; `qt5` holds `qdoc`'s shared settings. Either way the documentation of each module in `modules` comes with it, where the module has one. Left out, no documentation is installed.
 - **`host_folder`:** the desktop build an Android, iOS or WebAssembly build runs its tools from. Defaults to a desktop build listed in `builds` (preferring this machine's default desktop build), or else this machine's default desktop build (`macos`, `gcc_64`, `gcc_arm64`, `msvc2022_64`, or `msvc2022_arm64`).
 
 ## Layout and Repair
 
-Every build of a version lies in one install folder, as `<install folder>/<version>/<folder>`, matching Qt's own installer layout so a cross-compiled build's `qmake` and `qtpaths` find their desktop build beside them. Whenever mise decides whether the tool needs installing, the plugin compares what its options ask for with what the install holds, from its `.mise-qt.json` record and the builds' folders, with no network. When a build or a module is missing, mise runs the install step again on the same folder, which adds just what is missing. Nothing is ever removed in place; `mise uninstall qt@<version>` or `mise prune` removes all builds of that version at once.
+Every build of a version lies in one install folder, as `<install folder>/<version>/<folder>`, matching Qt's own installer layout so a cross-compiled build's `qmake` and `qtpaths` find their desktop build beside them. The documentation lies beside the version's folder, in `<install folder>/Docs/Qt-<version>`, and every build of the version then names it: `qmake -query QT_INSTALL_DOCS` answers that folder, and a build's own `doc` folder while no documentation is installed. Whenever mise decides whether the tool needs installing, the plugin compares what its options ask for with what the install holds, from its `.mise-qt.json` record and the builds' folders, with no network. When a build, a module or documentation is missing, mise runs the install step again on the same folder, which adds just what is missing. Nothing is ever removed in place; `mise uninstall qt@<version>` or `mise prune` removes all builds of that version at once.
 
 ## What It Hands On
 
@@ -60,7 +61,7 @@ Every build of a version lies in one install folder, as `<install folder>/<versi
 
 ## aqtinstall
 
-The plugin downloads the standalone `aqtinstall` release it was written for (`5.0.0`) into its cache folder on first use, and checks it against the SHA-256 the plugin carries for each system. A project never names `aqtinstall`. `aqtinstall` checks every Qt archive against Qt's `Updates.xml`, patches installed Qt 6 files to match Qt's Maintenance Tool, and keeps verified archives in the same cache folder by Qt version so a reinstall downloads nothing it already has; `mise cache clear` empties it.
+The plugin downloads the standalone `aqtinstall` release it was written for (`5.0.0`) into its cache folder on first use, and checks it against the SHA-256 the plugin carries for each system. A project never names `aqtinstall`. `aqtinstall` checks every Qt archive against Qt's `Updates.xml`, patches the installed Qt as Qt's Maintenance Tool does, and keeps verified archives in the same cache folder by Qt version so a reinstall downloads nothing it already has; `mise cache clear` empties it.
 
 ## Requirements
 
