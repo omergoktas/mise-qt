@@ -2,8 +2,9 @@
 -- SPDX-License-Identifier: MIT
 -- Copyright (c) 2026 Ömer Göktaş
 
--- Reports whether the install holds every build and module the options ask
--- for, from the install's record and the builds' folders, with no network.
+-- Reports whether the install holds every build and module and the
+-- documentation the options ask for, from the install's record and its
+-- folders, with no network.
 -- When it does not, mise runs PostInstall again on the same install, which
 -- adds just what is missing.
 function PLUGIN:MiseInstallSatisfied(ctx)
@@ -18,6 +19,10 @@ function PLUGIN:MiseInstallSatisfied(ctx)
         elseif #lacks > 0 then
             return { satisfied = false, reason = folder .. " lacks " .. table.concat(lacks, ", ") }
         end
+    end
+    local docs = qt.docs(options)
+    if docs and qt.lacks_docs(ctx.path, ctx.version, record, docs, modules) then
+        return { satisfied = false, reason = "missing documentation" }
     end
     return { satisfied = true }
 end
