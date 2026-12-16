@@ -44,10 +44,10 @@ The first task to run installs its builds, and the other adds its own to the sam
   | Android, from any system | `android_arm64_v8a`, `android_x86_64`, `android_armv7`, `android_x86` |
   | WebAssembly | `wasm_singlethread`, `wasm_multithread` |
 
-  An Android, iOS or WebAssembly build runs its tools through a desktop build of the same version, so name that desktop build alongside it (or pass `host_folder`).
+  An Android, iOS or WebAssembly build runs its tools through a desktop build of the same version, so name that desktop build alongside it.
 - **`modules`:** the add-on modules, a list or one string of names separated by spaces or commas, such as `"qtimageformats qttasktree"`. aqtinstall lists a build's modules with `aqt list-qt <host> <target> --modules <version> <arch>`.
 - **`docs`:** the documentation of the version. `true` installs all of Qt's own, about 100 MB to download: for every module of a Qt build its pages, its `.index` file, which `qdoc` reads to link into that module, and its `.qch` help file, with `qdoc`'s shared settings. With `true`, the documentation of each module in `modules` comes with it, where the module has one, and that of every module when `modules` is `"all"`. A list or one string of module names, such as `"qtcore qtquick qtimageformats"`, installs the documentation of those modules alone: Qt's own modules as `aqt list-doc <host> <version>` names them, and add-on modules as `aqt list-doc <host> <version> --modules` names them, each of which must also be in `modules`. `qdoc`'s shared settings, the `qt5` archive, come with any list. A name that fits neither stops the install. Left out, no documentation is installed.
-- **`host_folder`:** the desktop build an Android, iOS or WebAssembly build runs its tools from. Defaults to the first desktop build listed in `builds`; required when `builds` names only Android, iOS or WebAssembly builds.
+- **`host_folder`:** the desktop build an Android, iOS or WebAssembly build runs its tools from. Must be a desktop build listed in `builds`; defaults to the first desktop build in `builds`.
 
 ## Layout and Repair
 

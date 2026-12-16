@@ -92,15 +92,24 @@ function M.builds(options)
 end
 
 -- The desktop build that an Android, iOS or WebAssembly build runs its
--- tools from: the host_folder option, or the first desktop build in builds.
--- Returns nil when builds asks for desktop builds alone, and stops when a
--- cross-compiled build is requested without one.
+-- tools from: the host_folder option (which must be a desktop build in
+-- builds), or the first desktop build in builds. Stops when a cross-compiled
+-- build is requested without a desktop build in builds.
 function M.host_folder(options, builds)
     local list = builds or M.builds(options)
+    local desktop = {}
+    for _, folder in ipairs(list) do
+        if M.is_desktop(folder) then
+            desktop[folder] = true
+        end
+    end
     local value = options and options.host_folder
     if value ~= nil and value ~= "" then
-        if type(value) ~= "string" or value == "true" or value == "false" then
+        if type(value) ~= "string" or value == "true" or value == "false" or not M.is_desktop(value) then
             error('the qt "host_folder" option takes a desktop build folder name, such as "macos" or "gcc_64"', 0)
+        end
+        if not desktop[value] then
+            error('host_folder "' .. value .. '" must also be listed in "builds"', 0)
         end
         return value
     end
@@ -111,10 +120,7 @@ function M.host_folder(options, builds)
     end
     for _, folder in ipairs(list) do
         if not M.is_desktop(folder) then
-            error(
-                folder .. ' needs a desktop build beside it; include one in "builds" or set "host_folder"',
-                0
-            )
+            error(folder .. ' needs a desktop build beside it; include one in "builds"', 0)
         end
     end
     return nil
