@@ -73,12 +73,12 @@ local function names(value, option)
 end
 
 -- The builds the options ask for, desktop builds first, since a mobile or
--- WebAssembly build runs its tools through one. Stops when builds is missing
--- or empty.
+-- WebAssembly build runs its tools through one. Stops when neither builds
+-- nor docs is given.
 function M.builds(options)
     local requested = names(options and options.builds, "builds")
-    if #requested == 0 then
-        error('the qt tool needs the "builds" option, such as builds = ["macos"]', 0)
+    if #requested == 0 and not M.docs(options) then
+        error('the qt tool needs the "builds" or "docs" option, such as builds = ["macos"]', 0)
     end
     local ordered = {}
     for _, desktop_first in ipairs({ true, false }) do
@@ -131,19 +131,25 @@ function M.modules(options)
     return names(options and options.modules, "modules")
 end
 
--- The documentation the options ask for: nil for none, "all" for all of
--- Qt's own and that of each module in modules, or the names of the modules
--- to document, Qt's own such as qtcore and add-ons in modules alike. An
--- option in a backend's brackets, such as [docs=true], is a string.
+-- The documentation the options ask for: nil for none, true for all of
+-- Qt's own and that of each module in modules, "all" for all of Qt's own
+-- and every documented add-on module, or the names of the modules to
+-- document, Qt's own such as qtcore and add-ons alike. An option in a
+-- backend's brackets, such as [docs=true] or [docs=all], is a string.
 function M.docs(options)
     local value = options and options.docs
     if value == true or value == "true" then
-        return "all"
+        return true
     elseif value == nil or value == false or value == "false" then
         return nil
     end
     local archives = names(value, "docs")
-    return #archives > 0 and archives or nil
+    if #archives == 0 then
+        return nil
+    elseif #archives == 1 and archives[1] == "all" then
+        return "all"
+    end
+    return archives
 end
 
 -- The folder of one build: <install>/<version>/<folder>.
@@ -252,13 +258,16 @@ function M.lacks_docs(root, version, record, docs, modules)
     if type(has) ~= "table" or not file.exists(M.docs_dir(root, version)) then
         return true
     end
+    local covered = {}
+    for _, module in ipairs(type(has.modules) == "table" and has.modules or {}) do
+        covered[module] = true
+    end
     if docs == "all" then
+        return has.archives ~= "all" or not covered.all
+    end
+    if docs == true then
         if has.archives ~= "all" then
             return true
-        end
-        local covered = {}
-        for _, module in ipairs(type(has.modules) == "table" and has.modules or {}) do
-            covered[module] = true
         end
         for _, module in ipairs(modules) do
             if not (covered[module] or covered.all) then

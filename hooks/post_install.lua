@@ -91,16 +91,26 @@ function PLUGIN:PostInstall(ctx)
             table.insert(arguments, file.join_path(RUNTIME.cacheDirPath, "archives", version))
         end
         -- Not every add-on module has documentation of its own, and aqt stops
-        -- at one that has none, so it is asked which have.
-        local documented = {}
-        for name in aqt.run(aqt.program(root), { "list-doc", host, version, "--modules" }):gmatch("%S+") do
-            documented[name] = true
+        -- at one that has none, so it is asked which have when specific module
+        -- names are needed.
+        local documented = nil
+        local function load_documented()
+            if not documented then
+                documented = {}
+                for name in aqt.run(aqt.program(root), { "list-doc", host, version, "--modules" }):gmatch("%S+") do
+                    documented[name] = true
+                end
+            end
+            return documented
         end
         local archives, wanted, done = nil, nil, had.named
         if docs == "all" then
+            archives, wanted = "all", { "all" }
+        elseif docs == true then
             archives, wanted = "all", qt.union(had.modules, modules)
         else
             done = qt.union(had.named, docs)
+            local add_ons = load_documented()
             local base = {}
             for name in aqt.run(aqt.program(root), { "list-doc", host, version }):gmatch("%S+") do
                 base[name] = true
@@ -113,9 +123,9 @@ function PLUGIN:PostInstall(ctx)
             for _, name in ipairs(docs) do
                 if base[name] then
                     table.insert(listed, name)
-                elseif documented[name] and (installs[name] or installs.all) then
+                elseif add_ons[name] and (#builds == 0 or installs[name] or installs.all) then
                     table.insert(named, name)
-                elseif documented[name] then
+                elseif add_ons[name] then
                     table.insert(uninstalled, name)
                 else
                     table.insert(unknown, name)
@@ -144,12 +154,22 @@ function PLUGIN:PostInstall(ctx)
             end
         end
         local with_docs = {}
+        local all_modules = false
         for _, module in ipairs(wanted) do
             if module == "all" then
-                with_docs = { "all" }
+                all_modules = true
                 break
-            elseif documented[module] then
-                table.insert(with_docs, module)
+            end
+        end
+        if all_modules then
+            wanted = { "all" }
+            with_docs = { "all" }
+        elseif #wanted > 0 then
+            local add_ons = load_documented()
+            for _, module in ipairs(wanted) do
+                if add_ons[module] then
+                    table.insert(with_docs, module)
+                end
             end
         end
         if #with_docs > 0 then
