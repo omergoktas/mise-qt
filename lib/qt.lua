@@ -56,10 +56,14 @@ end
 
 -- A list option, given as a list or as one string of names separated by
 -- spaces or commas, each name once, in the order given.
-local function names(value, expand_host)
+local function names(value, expand_host, option)
     local result, seen = {}, {}
     local function add(name)
-        name = tostring(name)
+        -- mise hands a TOML boolean to a plugin as the string "true" or "false".
+        if type(name) ~= "string" or name == "true" or name == "false" then
+            local kind = type(name) == "string" and "boolean" or type(name)
+            error('the qt "' .. option .. '" option takes a list of names or one string of them, not a ' .. kind, 0)
+        end
         if expand_host and name == "host" then
             name = M.default_host_folder()
         end
@@ -76,6 +80,8 @@ local function names(value, expand_host)
         for name in value:gmatch("[^%s,]+") do
             add(name)
         end
+    elseif value ~= nil then
+        add(value)
     end
     return result
 end
@@ -88,7 +94,7 @@ function M.builds(options)
     if not options or options.builds == nil then
         return { M.default_host_folder() }
     end
-    local requested = names(options.builds, true)
+    local requested = names(options.builds, true, "builds")
     if #requested == 0 then
         error(
             'builds cannot be empty; omit it for the host desktop build, or name builds such as ["host", "android_arm64_v8a"]',
@@ -129,12 +135,13 @@ end
 
 -- The add-on modules the options ask for.
 function M.modules(options)
-    return names(options and options.modules, false)
+    return names(options and options.modules, false, "modules")
 end
 
 -- The documentation the options ask for: nil for none, "all" for all of
--- Qt's own, or the names of its archives, as `aqt list-doc <host> <version>`
--- prints them. An option in a backend's brackets, such as [docs=true], is a string.
+-- Qt's own and that of each module in modules, or the names of the modules
+-- to document, Qt's own such as qtcore and add-ons in modules alike. An
+-- option in a backend's brackets, such as [docs=true], is a string.
 function M.docs(options)
     local value = options and options.docs
     if value == true or value == "true" then
@@ -142,7 +149,7 @@ function M.docs(options)
     elseif value == nil or value == false or value == "false" then
         return nil
     end
-    local archives = names(value, false)
+    local archives = names(value, false, "docs")
     return #archives > 0 and archives or nil
 end
 
@@ -173,30 +180,47 @@ function M.union(first, second)
 end
 
 -- The record of an install: { builds = { [folder] = { module, ... } } },
--- with docs beside it once documentation is installed.
+-- with docs beside it once documentation is installed, and hosts naming the
+-- desktop build each Android, iOS or WebAssembly build was set up for. A
+-- record that cannot be read counts as empty, so the next install writes it
+-- anew; aqt passes over every archive a build already has.
 function M.read_record(root)
     local path = file.join_path(root, RECORD)
-    if file.exists(path) then
-        local record = json.decode(file.read(path))
-        if type(record) ~= "table" then
-            record = {}
-        end
-        if type(record.builds) ~= "table" then
-            record.builds = {}
-        end
-        return record
+    local ok, record = pcall(function()
+        return file.exists(path) and json.decode(file.read(path)) or nil
+    end)
+    if not ok or type(record) ~= "table" then
+        record = {}
     end
-    return { builds = {} }
+    if type(record.builds) ~= "table" then
+        record.builds = {}
+    end
+    if type(record.hosts) ~= "table" then
+        record.hosts = {}
+    end
+    return record
 end
 
--- Writes the record of an install.
+-- Writes the record of an install through a file of its own, so that a run
+-- cut off midway, or a check that reads it meanwhile, never sees half of it.
 function M.write_record(root, record)
-    local handle, err = io.open(file.join_path(root, RECORD), "wb")
+    local path = file.join_path(root, RECORD)
+    local partial = file.join_path(root, ".tmp-" .. require("aqt").unique())
+    local handle, err = io.open(partial, "wb")
     if not handle then
         error("cannot write the install's record: " .. tostring(err), 0)
     end
     handle:write(json.encode(record))
     handle:close()
+    if not os.rename(partial, path) then
+        -- Windows refuses to rename onto a file that exists.
+        os.remove(path)
+        local moved, why = os.rename(partial, path)
+        if not moved then
+            os.remove(partial)
+            error("cannot write the install's record: " .. tostring(why), 0)
+        end
+    end
 end
 
 -- The modules a build lacks of those asked for, or nil when the build
@@ -211,42 +235,51 @@ function M.lacks(root, version, record, folder, modules)
         present[module] = true
     end
     for _, module in ipairs(modules) do
-        if not present[module] then
+        if not (present[module] or present.all) then
             table.insert(missing, module)
         end
     end
     return missing
 end
 
+-- Whether an Android, iOS or WebAssembly build was set up for another
+-- desktop build than the one it now runs its tools from. A record from
+-- before hosts were kept names none, and counts as set up for this one.
+function M.needs_host(record, folder, host)
+    return not M.is_desktop(folder) and record.hosts[folder] ~= nil and record.hosts[folder] ~= host
+end
+
 -- Whether the install lacks any of the documentation asked for: the archives
 -- of Qt's own, or that of a module. The record holds what an install took,
--- { archives = "all" or { name, ... }, modules = { module, ... } }, the
--- modules that have no documentation of their own among them.
+-- { archives = "all" or { name, ... }, modules = { module, ... }, named = { name, ... } },
+-- the modules that have no documentation of their own among them, and in
+-- named every name of a docs list it installed.
 function M.lacks_docs(root, version, record, docs, modules)
     local has = record.docs
     if type(has) ~= "table" or not file.exists(M.docs_dir(root, version)) then
         return true
     end
-    if has.archives ~= "all" then
-        if docs == "all" then
+    if docs == "all" then
+        if has.archives ~= "all" then
             return true
         end
-        local present = {}
-        for _, name in ipairs(type(has.archives) == "table" and has.archives or {}) do
-            present[name] = true
+        local covered = {}
+        for _, module in ipairs(type(has.modules) == "table" and has.modules or {}) do
+            covered[module] = true
         end
-        for _, name in ipairs(docs) do
-            if not present[name] then
+        for _, module in ipairs(modules) do
+            if not (covered[module] or covered.all) then
                 return true
             end
         end
+        return false
     end
-    local covered = {}
-    for _, module in ipairs(type(has.modules) == "table" and has.modules or {}) do
-        covered[module] = true
+    local named = {}
+    for _, name in ipairs(type(has.named) == "table" and has.named or {}) do
+        named[name] = true
     end
-    for _, module in ipairs(modules) do
-        if not covered[module] then
+    for _, name in ipairs(docs) do
+        if not named[name] then
             return true
         end
     end

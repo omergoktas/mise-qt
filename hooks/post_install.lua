@@ -20,18 +20,18 @@ function PLUGIN:PostInstall(ctx)
     local options = ctx.options or {}
     local modules = qt.modules(options)
     local record = qt.read_record(root)
+    local host = qt.host_folder(options)
     for _, folder in ipairs(qt.builds(options)) do
         local lacks = qt.lacks(root, version, record, folder, modules)
-        if not lacks or #lacks > 0 then
+        local rehost = qt.needs_host(record, folder, host)
+        if not lacks or #lacks > 0 or rehost then
             -- The build's modules: those it has and those asked for, so an
             -- install for one task never drops another task's module.
-            local wanted, seen = {}, {}
-            for _, list in ipairs({ record.builds[folder] or {}, modules }) do
-                for _, module in ipairs(list) do
-                    if not seen[module] then
-                        seen[module] = true
-                        table.insert(wanted, module)
-                    end
+            local wanted = qt.union(record.builds[folder], modules)
+            for _, module in ipairs(wanted) do
+                if module == "all" then
+                    wanted = { "all" }
+                    break
                 end
             end
             local arguments = { "install-qt", folder, qt.target(folder), version, "--outputdir", root }
@@ -53,12 +53,16 @@ function PLUGIN:PostInstall(ctx)
                 -- qtpaths through the desktop build beside it, whose folder
                 -- aqt writes into its scripts.
                 table.insert(arguments, "--host-folder")
-                table.insert(arguments, qt.host_folder(options))
+                table.insert(arguments, host)
             end
-            log.info(
-                (lacks and ("adding " .. table.concat(lacks, ", ") .. " to") or "installing")
-                    .. " Qt " .. version .. "'s " .. folder .. " build"
-            )
+            if lacks and #lacks == 0 then
+                log.info("setting Qt " .. version .. "'s " .. folder .. " build up for " .. host)
+            else
+                log.info(
+                    (lacks and ("adding " .. table.concat(lacks, ", ") .. " to") or "installing")
+                        .. " Qt " .. version .. "'s " .. folder .. " build"
+                )
+            end
             aqt.run(aqt.program(root), arguments)
             if not file.exists(file.join_path(qt.build_dir(root, version, folder), "bin")) then
                 error("aqt finished, but " .. qt.build_dir(root, version, folder) .. " has no bin folder", 0)
@@ -66,6 +70,9 @@ function PLUGIN:PostInstall(ctx)
             -- Recorded after each build, so a later failure keeps what
             -- finished.
             record.builds[folder] = wanted
+            if not qt.is_desktop(folder) then
+                record.hosts[folder] = host
+            end
             record.aqtinstall = aqt.version
             qt.write_record(root, record)
         end
@@ -75,8 +82,6 @@ function PLUGIN:PostInstall(ctx)
     if docs and qt.lacks_docs(root, version, record, docs, modules) then
         -- What the install has and what is asked for, as with the modules.
         local had = type(record.docs) == "table" and record.docs or {}
-        local archives = (docs == "all" or had.archives == "all") and "all" or qt.union(had.archives, docs)
-        local wanted = qt.union(had.modules, modules)
         local host = qt.listing_host()
         local arguments = { "install-doc", host, version, "--outputdir", root }
         if RUNTIME.cacheDirPath then
@@ -84,35 +89,60 @@ function PLUGIN:PostInstall(ctx)
             table.insert(arguments, "--archive-dest")
             table.insert(arguments, file.join_path(RUNTIME.cacheDirPath, "archives", version))
         end
-        if archives ~= "all" then
-            -- Check archive names up front so an unknown one stops before anything runs.
-            local known, unknown = {}, {}
+        -- Not every add-on module has documentation of its own, and aqt stops
+        -- at one that has none, so it is asked which have.
+        local documented = {}
+        for name in aqt.run(aqt.program(root), { "list-doc", host, version, "--modules" }):gmatch("%S+") do
+            documented[name] = true
+        end
+        local archives, wanted, done = nil, nil, had.named
+        if docs == "all" then
+            archives, wanted = "all", qt.union(had.modules, modules)
+        else
+            done = qt.union(had.named, docs)
+            local base = {}
             for name in aqt.run(aqt.program(root), { "list-doc", host, version }):gmatch("%S+") do
-                known[name] = true
+                base[name] = true
             end
-            for _, archive in ipairs(archives) do
-                if not known[archive] then
-                    table.insert(unknown, archive)
+            local installs = {}
+            for _, module in ipairs(modules) do
+                installs[module] = true
+            end
+            local listed, named, unknown, uninstalled = { "qt5" }, {}, {}, {}
+            for _, name in ipairs(docs) do
+                if base[name] then
+                    table.insert(listed, name)
+                elseif documented[name] and (installs[name] or installs.all) then
+                    table.insert(named, name)
+                elseif documented[name] then
+                    table.insert(uninstalled, name)
+                else
+                    table.insert(unknown, name)
                 end
             end
             if #unknown > 0 then
                 error(
-                    "Qt " .. version .. "'s documentation has no archive named " .. table.concat(unknown, ", ")
-                        .. "; `aqt list-doc " .. host .. " " .. version .. "` lists them",
+                    "Qt " .. version .. " has no documentation for " .. table.concat(unknown, ", ")
+                        .. "; `aqt list-doc " .. host .. " " .. version .. "` lists Qt's own modules,"
+                        .. " and with `--modules` the add-ons",
                     0
                 )
             end
+            if #uninstalled > 0 then
+                error("docs names " .. table.concat(uninstalled, ", ") .. ", which modules does not install", 0)
+            end
+            archives = had.archives == "all" and "all" or qt.union(had.archives, listed)
+            wanted = qt.union(had.modules, named)
+        end
+        if archives ~= "all" then
+            -- install-doc installs every archive of Qt's own documentation
+            -- unless told which, so qt5, qdoc's shared settings, always is.
             table.insert(arguments, "--archives")
             for _, archive in ipairs(archives) do
                 table.insert(arguments, archive)
             end
         end
-        -- Not every module has documentation of its own, and aqt stops at
-        -- one that has none, so it is asked which have.
-        local documented, with_docs = {}, {}
-        for name in aqt.run(aqt.program(root), { "list-doc", host, version, "--modules" }):gmatch("%S+") do
-            documented[name] = true
-        end
+        local with_docs = {}
         for _, module in ipairs(wanted) do
             if module == "all" then
                 with_docs = { "all" }
@@ -132,7 +162,7 @@ function PLUGIN:PostInstall(ctx)
         if not file.exists(qt.docs_dir(root, version)) then
             error("aqt finished, but " .. qt.docs_dir(root, version) .. " is missing", 0)
         end
-        record.docs = { archives = archives, modules = wanted }
+        record.docs = { archives = archives, modules = wanted, named = done }
         record.aqtinstall = aqt.version
         qt.write_record(root, record)
     end

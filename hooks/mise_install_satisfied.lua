@@ -12,12 +12,15 @@ function PLUGIN:MiseInstallSatisfied(ctx)
     local options = ctx.options or {}
     local modules = qt.modules(options)
     local record = qt.read_record(ctx.path)
+    local host = qt.host_folder(options)
     for _, folder in ipairs(qt.builds(options)) do
         local lacks = qt.lacks(ctx.path, ctx.version, record, folder, modules)
         if not lacks then
             return { satisfied = false, reason = "missing the " .. folder .. " build" }
         elseif #lacks > 0 then
             return { satisfied = false, reason = folder .. " lacks " .. table.concat(lacks, ", ") }
+        elseif qt.needs_host(record, folder, host) then
+            return { satisfied = false, reason = folder .. " was set up for " .. record.hosts[folder] .. ", not " .. host }
         end
     end
     local docs = qt.docs(options)
