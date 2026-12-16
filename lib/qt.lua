@@ -43,29 +43,15 @@ function M.listing_host()
     return own
 end
 
--- This machine's default desktop Qt build folder.
-function M.default_host_folder()
-    local arm = RUNTIME.archType == "arm64"
-    if RUNTIME.osType == "darwin" then
-        return "macos"
-    elseif RUNTIME.osType == "linux" then
-        return arm and "gcc_arm64" or "gcc_64"
-    end
-    return arm and "msvc2022_arm64" or "msvc2022_64"
-end
-
 -- A list option, given as a list or as one string of names separated by
 -- spaces or commas, each name once, in the order given.
-local function names(value, expand_host, option)
+local function names(value, option)
     local result, seen = {}, {}
     local function add(name)
         -- mise hands a TOML boolean to a plugin as the string "true" or "false".
         if type(name) ~= "string" or name == "true" or name == "false" then
             local kind = type(name) == "string" and "boolean" or type(name)
             error('the qt "' .. option .. '" option takes a list of names or one string of them, not a ' .. kind, 0)
-        end
-        if expand_host and name == "host" then
-            name = M.default_host_folder()
         end
         if name ~= "" and not seen[name] then
             seen[name] = true
@@ -87,19 +73,12 @@ local function names(value, expand_host, option)
 end
 
 -- The builds the options ask for, desktop builds first, since a mobile or
--- WebAssembly build runs its tools through one. Defaults to the host desktop
--- build when builds is omitted; "host" expands to this machine's default
--- desktop folder.
+-- WebAssembly build runs its tools through one. Stops when builds is missing
+-- or empty.
 function M.builds(options)
-    if not options or options.builds == nil then
-        return { M.default_host_folder() }
-    end
-    local requested = names(options.builds, true, "builds")
+    local requested = names(options and options.builds, "builds")
     if #requested == 0 then
-        error(
-            'builds cannot be empty; omit it for the host desktop build, or name builds such as ["host", "android_arm64_v8a"]',
-            0
-        )
+        error('the qt tool needs the "builds" option, such as builds = ["macos"]', 0)
     end
     local ordered = {}
     for _, desktop_first in ipairs({ true, false }) do
@@ -113,29 +92,37 @@ function M.builds(options)
 end
 
 -- The desktop build that an Android, iOS or WebAssembly build runs its
--- tools from: the host_folder option, a desktop build in builds (preferring
--- this machine's default), or else this machine's default desktop build.
-function M.host_folder(options)
-    if options and type(options.host_folder) == "string" and options.host_folder ~= "" then
-        return options.host_folder == "host" and M.default_host_folder() or options.host_folder
+-- tools from: the host_folder option, or the first desktop build in builds.
+-- Returns nil when builds asks for desktop builds alone, and stops when a
+-- cross-compiled build is requested without one.
+function M.host_folder(options, builds)
+    local list = builds or M.builds(options)
+    local value = options and options.host_folder
+    if value ~= nil and value ~= "" then
+        if type(value) ~= "string" or value == "true" or value == "false" then
+            error('the qt "host_folder" option takes a desktop build folder name, such as "macos" or "gcc_64"', 0)
+        end
+        return value
     end
-    local default_host = M.default_host_folder()
-    local fallback = nil
-    for _, folder in ipairs(M.builds(options)) do
+    for _, folder in ipairs(list) do
         if M.is_desktop(folder) then
-            if folder == default_host then
-                return folder
-            elseif not fallback then
-                fallback = folder
-            end
+            return folder
         end
     end
-    return fallback or default_host
+    for _, folder in ipairs(list) do
+        if not M.is_desktop(folder) then
+            error(
+                folder .. ' needs a desktop build beside it; include one in "builds" or set "host_folder"',
+                0
+            )
+        end
+    end
+    return nil
 end
 
 -- The add-on modules the options ask for.
 function M.modules(options)
-    return names(options and options.modules, false, "modules")
+    return names(options and options.modules, "modules")
 end
 
 -- The documentation the options ask for: nil for none, "all" for all of
@@ -149,7 +136,7 @@ function M.docs(options)
     elseif value == nil or value == false or value == "false" then
         return nil
     end
-    local archives = names(value, false, "docs")
+    local archives = names(value, "docs")
     return #archives > 0 and archives or nil
 end
 

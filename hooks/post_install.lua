@@ -20,8 +20,9 @@ function PLUGIN:PostInstall(ctx)
     local options = ctx.options or {}
     local modules = qt.modules(options)
     local record = qt.read_record(root)
-    local host = qt.host_folder(options)
-    for _, folder in ipairs(qt.builds(options)) do
+    local builds = qt.builds(options)
+    local host = qt.host_folder(options, builds)
+    for _, folder in ipairs(builds) do
         local lacks = qt.lacks(root, version, record, folder, modules)
         local rehost = qt.needs_host(record, folder, host)
         if not lacks or #lacks > 0 or rehost then

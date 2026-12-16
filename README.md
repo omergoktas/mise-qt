@@ -9,7 +9,7 @@ A [mise](https://mise.jdx.dev) tool plugin that installs Qt's prebuilt builds an
 qt = "https://github.com/omergoktas/mise-qt/archive/<full commit SHA>.zip"
 
 [tools]
-qt = { version = "6.12.1", builds = ["host", "android_arm64_v8a"], modules = ["qtimageformats", "qttasktree"] }
+qt = { version = "6.12.1", builds = ["macos", "android_arm64_v8a"], modules = ["qtimageformats", "qttasktree"] }
 ```
 
 Pin the plugin by a full commit SHA, as above, so every machine runs the same plugin code; `mise.lock` records the version alone. The archive URL needs no git on the machine, which a `#<commit>` git URL does. mise keeps an installed plugin when its URL changes, so after moving the pin, run `mise plugins install --force qt <new URL>` on each machine.
@@ -24,31 +24,30 @@ backend = "vfox:qt[modules=qtimageformats qttasktree]"
 current = "6.12.1"
 
 [tasks.build-desktop]
-tools.qt = "current"
+tools.qt = { version = "current", builds = ["macos"] }
 
 [tasks.build-android]
-tools.qt = { version = "current", builds = ["host", "android_arm64_v8a"] }
+tools.qt = { version = "current", builds = ["macos", "android_arm64_v8a"] }
 ```
 
 The first task to run installs its builds, and the other adds its own to the same install.
 
 ## Options
 
-- **`builds`:** the builds to install, by the folder Qt's installer puts each in (defaults to `["host"]` when omitted):
+- **`builds`:** required; the builds to install, by the folder Qt's installer puts each in:
 
   | System | Folders |
   | --- | --- |
-  | Any desktop host | `host` (resolves to `macos`, `gcc_64`, `gcc_arm64`, `msvc2022_64`, or `msvc2022_arm64`) |
   | macOS | `macos`, `ios_device`, `ios_simulator_arm64` |
   | Linux | `gcc_64`, `gcc_arm64` |
   | Windows | `msvc2022_64`, `msvc2022_arm64`, `llvm-mingw_64`, `mingw_64` |
   | Android, from any system | `android_arm64_v8a`, `android_x86_64`, `android_armv7`, `android_x86` |
   | WebAssembly | `wasm_singlethread`, `wasm_multithread` |
 
-  An Android, iOS or WebAssembly build runs its tools through a desktop build of the same version, so name `"host"` (or an explicit desktop build) alongside it.
+  An Android, iOS or WebAssembly build runs its tools through a desktop build of the same version, so name that desktop build alongside it (or pass `host_folder`).
 - **`modules`:** the add-on modules, a list or one string of names separated by spaces or commas, such as `"qtimageformats qttasktree"`. aqtinstall lists a build's modules with `aqt list-qt <host> <target> --modules <version> <arch>`.
 - **`docs`:** the documentation of the version. `true` installs all of Qt's own, about 100 MB to download: for every module of a Qt build its pages, its `.index` file, which `qdoc` reads to link into that module, and its `.qch` help file, with `qdoc`'s shared settings. With `true`, the documentation of each module in `modules` comes with it, where the module has one, and that of every module when `modules` is `"all"`. A list or one string of module names, such as `"qtcore qtquick qtimageformats"`, installs the documentation of those modules alone: Qt's own modules as `aqt list-doc <host> <version>` names them, and add-on modules as `aqt list-doc <host> <version> --modules` names them, each of which must also be in `modules`. `qdoc`'s shared settings, the `qt5` archive, come with any list. A name that fits neither stops the install. Left out, no documentation is installed.
-- **`host_folder`:** the desktop build an Android, iOS or WebAssembly build runs its tools from. Defaults to a desktop build listed in `builds` (preferring this machine's default desktop build), or else this machine's default desktop build (`macos`, `gcc_64`, `gcc_arm64`, `msvc2022_64`, or `msvc2022_arm64`).
+- **`host_folder`:** the desktop build an Android, iOS or WebAssembly build runs its tools from. Defaults to the first desktop build listed in `builds`; required when `builds` names only Android, iOS or WebAssembly builds.
 
 ## Layout and Repair
 
@@ -75,7 +74,7 @@ Link the working copy in an isolated mise environment so it cannot touch your li
 export MISE_DATA_DIR=$(mktemp -d) MISE_CACHE_DIR=$(mktemp -d) MISE_CONFIG_DIR=$(mktemp -d) MISE_SHIMS_DIR=$(mktemp -d)
 mise plugins link qt .
 mise ls-remote qt
-printf '[tools]\nqt = "6.12.1"\n' > mise.toml
+printf '[tools]\nqt = { version = "6.12.1", builds = ["macos"] }\n' > mise.toml
 mise install && mise exec -- qmake -query QT_VERSION
 ```
 
