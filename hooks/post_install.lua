@@ -35,7 +35,9 @@ function PLUGIN:PostInstall(ctx)
                     break
                 end
             end
-            local arguments = { "install-qt", folder, qt.target(folder), version, "--outputdir", root }
+            local target = qt.target(folder)
+            local bin = file.join_path(qt.build_dir(root, version, folder), "bin")
+            local arguments = { "install-qt", folder, target, version, "--outputdir", root }
             if RUNTIME.cacheDirPath then
                 -- Qt names an archive without its version, so each version
                 -- keeps its archives in a folder of its own.
@@ -64,8 +66,12 @@ function PLUGIN:PostInstall(ctx)
                         .. " Qt " .. version .. "'s " .. folder .. " build"
                 )
             end
+            if not file.exists(bin) and file.exists(file.join_path(root, ".aqtinstall")) then
+                -- aqt skips every archive whose record's sample files outlive bin, so it forgets the build first.
+                pcall(aqt.run, aqt.program(root), { "uninstall-qt", folder, target, version, "--outputdir", root })
+            end
             aqt.run(aqt.program(root), arguments)
-            if not file.exists(file.join_path(qt.build_dir(root, version, folder), "bin")) then
+            if not file.exists(bin) then
                 error("aqt finished, but " .. qt.build_dir(root, version, folder) .. " has no bin folder", 0)
             end
             -- Recorded after each build, so a later failure keeps what

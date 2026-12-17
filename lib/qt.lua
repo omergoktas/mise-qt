@@ -262,8 +262,11 @@ function M.lacks_docs(root, version, record, docs, modules)
     for _, module in ipairs(type(has.modules) == "table" and has.modules or {}) do
         covered[module] = true
     end
+    if has.archives == "all" and covered.all then
+        return false
+    end
     if docs == "all" then
-        return has.archives ~= "all" or not covered.all
+        return true
     end
     if docs == true then
         if has.archives ~= "all" then
