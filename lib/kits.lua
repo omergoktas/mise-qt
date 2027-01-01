@@ -73,7 +73,7 @@ local function read(root, version)
 end
 
 local function save(root, kits)
-    needs.write(record_of(root), { kits = kits })
+    needs.write(record_of(root), json.encode({ kits = kits }))
 end
 
 -- Returns the builds of an entry, desktop ones first, and the one that the
