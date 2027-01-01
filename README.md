@@ -35,6 +35,8 @@ tools.qt = { version = "current", config_root = "{{config_root}}", builds = ["ma
 
 The first task to run installs its builds, and the other adds its own to the same install.
 
+Where one task needs another that names the tool too, start it as a step, `run = [{ task = "build-desktop" }, "..."]`, and not through `depends`. With a `mise.lock`, mise (seen in 2026.12.21) loses the options of two entries in one run that write the version alike, and the plugin then finds no `config_root`, or the task runs without its builds.
+
 ## Options
 
 A list may also be one string of names, separated by spaces or commas.
