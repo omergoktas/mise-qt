@@ -200,7 +200,7 @@ local function plan(kits, entry, everyone)
         local kit = kits[name]
         local target = target_of(kit, named[name] or {}, wishes[name] or {})
         local parts = without(kit.parts, target)
-        if #parts > 0 then
+        if #parts > 0 and not everyone.is_partial then
             local is_whole = next(target) == nil
             table.insert(work.removals, {
                 kit = name,
@@ -302,7 +302,7 @@ function M.update(root, version, options)
     end
 
     local problems, stuck = {}, {}
-    for _, steps in ipairs({ work.removals, work.installs }) do
+    local function go_through(steps)
         for _, step in ipairs(steps) do
             local ok, why = true, nil
             if not stuck[step.kit] then
@@ -314,6 +314,12 @@ function M.update(root, version, options)
             end
         end
     end
+    go_through(work.removals)
+    go_through(work.installs)
+    -- mise checks once more at the end, and what another project gave up during a
+    -- long install would fail this command.
+    kits, entry, everyone = ask(root, version, options)
+    go_through(plan(kits, entry, everyone).removals)
     if #problems > 0 then
         error(table.concat(problems, "\n"), 0)
     end
