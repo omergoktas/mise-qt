@@ -243,11 +243,10 @@ end
 
 local function ask(root, version, options)
     local kits = read(root, version)
-    local entry, everyone = needs.entries(root, options, KEYS, function(entry)
-        local work = plan(kits, entry, { entry })
-        return #work.wrong + #work.installs > 0
-    end)
-    return kits, entry, everyone
+    local function work_of(entry, everyone)
+        return plan(kits, entry, everyone)
+    end
+    return kits, needs.entries(root, options, KEYS, work_of)
 end
 
 -- Returns all that is to be done, or nil. Asks nothing of a server.

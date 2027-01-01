@@ -14,11 +14,16 @@ local TOOL = RUNTIME.pluginDirPath:match("([^/\\]+)[/\\]*$")
 -- mise takes a locked tool's options from the lock file, which has not all of
 -- them. Without the file, it would look for versions on the servers.
 local UNLOCKED = { MISE_LOCKED = "0", MISE_LOCKFILE = "0", MISE_OFFLINE = "1" }
+local TELLING = { NEEDS_TOLD_BY = TOOL, MISE_OFFLINE = "1" }
 
 -- The reason in an error, without Lua's stack.
 function M.reason(why)
     return (tostring(why):gsub("%s*stack traceback:.*$", ""))
 end
+
+-- The folder that mise itself runs in. PWD may name another one or none, and a
+-- hook's commands start elsewhere.
+local HERE = "."
 
 local function ask(folder, arguments, variables)
     local shell = { "mise" }
@@ -92,15 +97,31 @@ local function path_of(install, root)
     return file.join_path(records_of(install), string.format("%08x.json", hash))
 end
 
+local LISTS = { "files", "versions", "outers", "tasks", "given" }
+
+-- An open record is read anew by the next check.
+local function blank(root)
+    local record = { config_root = root, is_open = true }
+    for _, key in ipairs(LISTS) do
+        record[key] = {}
+    end
+    return record
+end
+
+-- A record that names its project and lacks a list is as good as a blank one.
 local function read(path)
     local ok, record = pcall(function()
         return json.decode(file.read(path))
     end)
-    local is_whole = ok and type(record) == "table" and type(record.config_root) == "string"
-    for _, key in ipairs({ "files", "tasks", "given" }) do
-        is_whole = is_whole and type(record[key]) == "table"
+    if not ok or type(record) ~= "table" or type(record.config_root) ~= "string" then
+        return nil
     end
-    return is_whole and record or nil
+    for _, key in ipairs(LISTS) do
+        if type(record[key]) ~= "table" then
+            return blank(record.config_root)
+        end
+    end
+    return record
 end
 
 -- A table's address differs in every process, so none writes another's file.
@@ -108,8 +129,9 @@ function M.write(path, text, finish)
     local partial = path .. "." .. (tostring({}):match("(%x+)$") or "") .. ".new"
     local ok, why = pcall(function()
         local handle = assert(io.open(partial, "wb"))
-        assert(handle:write(text))
-        assert(handle:close())
+        local is_written, why_not = handle:write(text)
+        local is_closed, why_open = handle:close()
+        assert(is_written and is_closed, why_not or why_open)
         if finish then
             finish(partial)
         end
@@ -126,50 +148,36 @@ local function digest(path)
     return ok and sum or "gone"
 end
 
-local function is_unchanged(record)
+local function is_current(record)
     for path, was in pairs(record.files) do
         if digest(path) ~= was then
             return false
         end
     end
-    return next(record.files) ~= nil
+    return not record.is_open
 end
 
-local function look(root, keys)
-    local seen = { files = {}, named = {}, tasks = {}, bare = {} }
-    for _, config in ipairs(json.decode(ask(root, { "config", "ls", "--json" }))) do
-        seen.files[config.path] = digest(config.path)
+-- mise lists the options of one [tools] entry alone, but asks about each. So a
+-- dry run puts all its questions to the plugin, which only tells them then.
+function M.tells(install, options)
+    if os.getenv("NEEDS_TOLD_BY") ~= TOOL then
+        return false
     end
-    local tool = json.decode(ask(root, { "tool", "--json", TOOL }, UNLOCKED))
-    local outer = tool.tool_options
-    if outer.config_root == root then
-        for _, listed in ipairs(json.decode(ask(root, { "ls", "--json", "--current", TOOL }))) do
-            -- Of several versions, mise tells the options of the first alone.
-            seen.is_partial = #tool.requested_versions > 1
-            if listed.requested_version == tool.requested_versions[1] then
-                table.insert(seen.named, { place = listed.install_path, entry = plain(outer, keys), is_outer = true })
-            end
-        end
-    end
-    local places = {}
-    for _, task in ipairs(json.decode(ask(root, { "tasks", "ls", "--json", "--hidden" }))) do
+    io.stdout:write("needs " .. json.encode({ place = install, options = options }) .. "\n")
+    return true
+end
+
+-- Returns the entries of the tasks that mise sees from a folder, with "--all" in
+-- a whole monorepo, and the tasks whose entry has no config_root.
+local function look_at_tasks(folder, scope)
+    local seen = { named = {}, bare = {} }
+    for _, task in ipairs(json.decode(ask(folder, { "tasks", "ls", "--json", "--hidden", scope }))) do
         local value = type(task.tools) == "table" and task.tools[TOOL] or nil
         for _, options in ipairs(type(value) == "table" and value[1] and value or { value }) do
-            if type(options) ~= "table" or type(options.config_root) ~= "string" then
-                table.insert(seen.bare, task.name)
+            if type(options) == "table" and type(options.config_root) == "string" then
+                table.insert(seen.named, { options = options, source = task.source })
             else
-                table.insert(seen.tasks, plain(options, keys))
-            end
-            if type(options) == "table" and options.config_root == root then
-                local version = tostring(options.version)
-                if places[version] == nil then
-                    local ok, place = pcall(ask, root, { "where", TOOL .. "@" .. version })
-                    places[version] = ok and place:match("^%s*(.-)%s*$")
-                end
-                table.insert(seen.named, { place = places[version], entry = plain(filled(options, outer), keys) })
-                if type(task.source) == "string" then
-                    seen.files[task.source] = digest(task.source)
-                end
+                table.insert(seen.bare, task.name)
             end
         end
     end
@@ -184,131 +192,195 @@ local function refuse(bare)
     end
 end
 
--- What there is in the folder that mise itself runs in: that is ".", while PWD
--- may name another one or none, and a hook's commands start elsewhere.
-local function look_here(keys)
-    local ok, seen = pcall(look, ".", keys)
-    return ok and seen or { tasks = {}, bare = {} }
-end
-
--- While a task runs, mise asks about the outer entry a second time, filled up
--- with the task's options.
-local function is_filled_up(asked, outer, tasks)
-    for _, entry in ipairs(tasks) do
-        if equal(asked, filled(outer, entry)) then
-            return true
+-- Returns a function that tells whether a task's entry is for this install, and
+-- asks mise once for each version.
+local function sorter(install, folder)
+    local places = {}
+    return function(options)
+        local version = tostring(options.version)
+        if places[version] == nil then
+            local ok, place = pcall(ask, folder, { "where", TOOL .. "@" .. version })
+            places[version] = ok and place:match("^%s*(.-)%s*$")
         end
+        return places[version] == install
     end
-    return false
 end
 
-local function named_by(record)
-    local result = { record.tools }
-    for _, entries in ipairs({ record.tasks, record.given }) do
-        for _, entry in ipairs(entries) do
-            table.insert(result, entry)
-        end
-    end
-    return result
-end
-
-local function find(record, asked)
-    for _, entry in ipairs(named_by(record)) do
+local function find(entries, asked)
+    for _, entry in ipairs(entries) do
         if equal(entry, asked) then
             return entry
         end
     end
 end
 
--- given holds what mise asked for and lists nowhere, such as an entry on the
--- command line. It counts until a config file of the project changes. Where mise
--- does not tell all entries then, all that the project named so far counts on,
--- until its own next check.
-local function renew(install, root, record, seen, is_own)
-    local now = { config_root = root, files = seen.files, tasks = {}, given = {} }
-    for _, named in ipairs(seen.named) do
-        if named.place == install and named.is_outer then
-            now.tools = named.entry
-        elseif named.place == install then
-            table.insert(now.tasks, named.entry)
+local function has(names, name)
+    for _, one in ipairs(names) do
+        if one == name then
+            return true
         end
     end
-    local is_same = record and not record.is_stale and (not next(record.files) or equal(record.files, now.files))
-    now.is_stale = not is_same and not is_own and seen.is_partial or nil
-    for _, entry in ipairs(now.is_stale and named_by(record) or is_same and record.given or {}) do
-        if not find(now, entry) then
-            table.insert(now.given, entry)
-        end
-    end
-    return now
+    return false
 end
 
--- Returns the entry that mise asks about, and all that any project names. Of an
--- outer entry that a task fills up, the outer entry itself counts.
-function M.entries(install, options, keys, lacks)
-    local root = options.config_root
-    if type(root) ~= "string" or not file.exists(root) then
-        error("the " .. TOOL .. ' tool needs config_root = "{{config_root}}"', 0)
+local function add(entries, entry)
+    if not find(entries, entry) then
+        table.insert(entries, entry)
     end
-    local asked, own = plain(options, keys), path_of(install, root)
-    local before = read(own)
-    local record = before
-    local is_current = record and not record.is_stale and is_unchanged(record)
-    local mine = is_current and find(record, asked)
-    if not mine then
-        local function may_be_outer()
-            return record.tools and covers(asked, record.tools) and not lacks(asked)
-        end
-        if not is_current or not may_be_outer() then
-            local seen = look(root, keys)
-            refuse(seen.bare)
-            record = renew(install, root, record, seen, true)
-            mine = find(record, asked)
-            if not mine and not may_be_outer() then
-                local here = look_here(keys)
-                refuse(here.bare)
-                if not record.tools or not is_filled_up(asked, record.tools, here.tasks) then
-                    mine = asked
-                    -- A command that began before the config changed still asks
-                    -- for what it named then, which is not to count any more.
-                    if not (before and find({ tools = before.tools, tasks = before.tasks, given = {} }, asked)) then
-                        table.insert(record.given, asked)
-                    end
-                end
-            end
-            if not file.exists(records_of(install)) then
-                -- Until a first install ends, mise does not say which tasks are
-                -- for it. A record without files is read anew by the next check.
-                record.files = {}
-                file.mkdir(records_of(install))
-            end
-            M.write(own, json.encode(record))
-        end
-        mine = mine or record.tools
-    end
+end
 
-    local everyone = named_by(record)
-    table.insert(everyone, mine)
+-- Reads a project anew. outers and tasks hold what its config names, under
+-- [tools] and for its tasks, and versions how [tools] writes the version. given
+-- holds what mise asked for besides, for the command line or a config file that
+-- is new, and counts until a known one changes.
+local function renew(install, root, record, keys)
+    local now = blank(root)
+    now.is_open = nil
+    for _, config in ipairs(json.decode(ask(root, { "config", "ls", "--json" }))) do
+        now.files[config.path] = digest(config.path)
+    end
+    local tool = json.decode(ask(root, { "tool", "--json", TOOL }, UNLOCKED))
+    local outer = tool.tool_options
+    if outer.config_root == root then
+        now.versions = tool.requested_versions
+        for answer in ask(root, { "install", "--dry-run", TOOL }, TELLING):gmatch("needs ({[^\n]*})") do
+            local told = json.decode(answer)
+            if told.place == install then
+                add(now.outers, plain(told.options, keys))
+            end
+        end
+    end
+    local seen, is_for_this = look_at_tasks(root), sorter(install, root)
+    for _, task in ipairs(seen.named) do
+        if task.options.config_root == root then
+            if is_for_this(task.options) then
+                add(now.tasks, plain(filled(task.options, outer), keys))
+            end
+            if type(task.source) == "string" then
+                now.files[task.source] = digest(task.source)
+            end
+        end
+    end
+    if record and equal(record.files, now.files) then
+        now.given = record.given
+    end
+    return now, seen.bare
+end
+
+-- Returns the records of all other projects, those whose files changed read
+-- anew. One that cannot be read now keeps its former one.
+local function others_of(install, own, keys, here)
+    local others = {}
     for _, path in ipairs(file.list(records_of(install))) do
         local other = path:match("%.json$") and path ~= own and read(path)
         if other and not file.exists(other.config_root) then
             os.remove(path)
             other = nil
-        elseif other and not is_unchanged(other) then
-            local ok, seen = pcall(look, other.config_root, keys)
-            if ok and #seen.bare > 0 then
-                refuse(look_here(keys).bare)
+        elseif other and not is_current(other) then
+            local ok, now, bare = pcall(renew, install, other.config_root, other, keys)
+            if ok and #bare > 0 then
+                refuse(here().bare)
+            elseif ok and #now.outers + #now.tasks + #now.given == 0 then
+                os.remove(path)
+                other = nil
             elseif ok then
-                other = renew(install, other.config_root, other, seen)
-                if #named_by(other) == 0 then
-                    os.remove(path)
-                else
-                    M.write(path, json.encode(other))
+                other = now
+                -- What is not written now, the next check reads anew.
+                pcall(M.write, path, json.encode(other))
+            end
+        end
+        if other then
+            table.insert(others, other)
+        end
+    end
+    return others
+end
+
+-- Returns the outer entry that a task's entry fills up to what mise asks.
+local function find_filled(outers, asked, entry)
+    for _, outer in ipairs(outers) do
+        if equal(asked, filled(outer, entry)) then
+            return outer
+        end
+    end
+end
+
+-- Returns the entry that counts for what mise asks, and all that any project
+-- names. While a task runs, mise asks about the outer entry a second time,
+-- filled up with the task's options. A task without a config_root asks the same,
+-- and so may the command line, so only the tasks of the folder that mise runs in
+-- tell them apart.
+function M.entries(install, options, keys, work_of)
+    local root = options.config_root
+    if type(root) ~= "string" or not file.exists(root) then
+        error("the " .. TOOL .. ' tool needs config_root = "{{config_root}}"', 0)
+    end
+    local seen_here
+    local function here()
+        if not seen_here then
+            local ok, seen = pcall(look_at_tasks, HERE, "--all")
+            seen_here = ok and seen or { named = {}, bare = {} }
+        end
+        return seen_here
+    end
+
+    local asked, own = plain(options, keys), path_of(install, root)
+    local record = read(own)
+    if not record or not is_current(record) then
+        local now, bare = renew(install, root, record, keys)
+        refuse(bare)
+        record = now
+        if not file.exists(records_of(install)) then
+            -- Until a first install ends, mise does not say which entries are
+            -- for it.
+            record.is_open = true
+            file.mkdir(records_of(install))
+        end
+        M.write(own, json.encode(record))
+    end
+    local others = others_of(install, own, keys, here)
+
+    local mine = find(record.outers, asked) or find(record.tasks, asked) or find(record.given, asked)
+    if not mine then
+        refuse(here().bare)
+        local is_second = false
+        for _, task in ipairs(here().named) do
+            local outer = find_filled(record.outers, asked, plain(task.options, keys))
+            if outer then
+                is_second = true
+                -- mise stops with "conflicting options" where two entries that
+                -- write the version alike both have work to do.
+                if has(record.versions, tostring(task.options.version)) then
+                    mine = outer
+                end
+                local place = path_of(install, task.options.config_root)
+                if not file.exists(place) then
+                    M.write(place, json.encode(blank(task.options.config_root)))
                 end
             end
         end
-        for _, entry in ipairs(other and named_by(other) or {}) do
-            table.insert(everyone, entry)
+        mine = mine or asked
+        if not is_second then
+            add(record.given, asked)
+            M.write(own, json.encode(record))
+        end
+    end
+
+    local everyone = { mine }
+    for _, one in ipairs({ record, unpack(others) }) do
+        for _, entries in ipairs({ one.outers, one.tasks, one.given }) do
+            for _, entry in ipairs(entries) do
+                table.insert(everyone, entry)
+            end
+        end
+    end
+    if #work_of(mine, everyone).removals > 0 then
+        -- mise may ask about a task later in the same command.
+        local is_for_this = sorter(install, HERE)
+        for _, task in ipairs(here().named) do
+            if is_for_this(task.options) then
+                table.insert(everyone, plain(task.options, keys))
+            end
         end
     end
     return mine, everyone
