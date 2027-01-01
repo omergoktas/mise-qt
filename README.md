@@ -89,12 +89,6 @@ An entry with `builds` sets these, and one with `docs` alone sets nothing:
 
 On first use the plugin downloads the standalone `aqtinstall` it was written for, `5.0.1`, into its own folder, `aqt`, and checks it against the SHA-256 it carries for each system. `aqtinstall` checks every Qt archive against Qt's own checksums, patches the installed Qt as Qt's Maintenance Tool does, and keeps the archives in the plugin's cache folder by Qt version, so that nothing is downloaded twice; `mise cache clear` empties it.
 
-## Moving From 6.x
-
-- Put `config_root` on every entry, and Qt's own parts into `modules`: 6.x installed them all, `qtbase`, `qtdeclarative`, `qtsvg`, `qttools`, `qtdoc` and `qttranslations`, and on Linux `icu` and `qtwayland`.
-- `docs = "all"` is now `docs = true`.
-- Run `mise install --force qt` once. The install of 6.x has no record of its parts, so what you do not name would stay in it.
-
 ## Requirements
 
 mise 2026.12.21 or newer, on Linux, macOS or Windows, AMD64 or ARM64. It has to be on `PATH`, since the plugin asks it what your projects name.
