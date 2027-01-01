@@ -1,6 +1,6 @@
 # mise-qt
 
-A [mise](https://mise.jdx.dev) tool plugin that installs Qt's prebuilt builds and add-on modules with [aqtinstall](https://github.com/omergoktas/aqtinstall): one `qt` tool per Qt version, whose `builds`, `modules` and `docs` options say what to install, laid out as Qt's own installer lays them out. A build is installed when a tool entry first asks for it, and stays: entries that ask for different builds share one install, which gains what each lacks.
+A [mise](https://mise.jdx.dev) tool plugin that installs Qt's prebuilt builds, add-on modules and documentation with [aqtinstall](https://github.com/omergoktas/aqtinstall), laid out as Qt's own installer lays them out. Each Qt version is one install that all your projects share, and it holds exactly what they name: a build or a module that an entry adds comes, and one that no project names any more goes.
 
 ## Use
 
@@ -8,33 +8,39 @@ A [mise](https://mise.jdx.dev) tool plugin that installs Qt's prebuilt builds an
 [plugins]
 qt = "https://github.com/omergoktas/mise-qt/archive/<full commit SHA>.zip"
 
-[tools]
-qt = { version = "6.12.1", builds = ["macos", "android_arm64_v8a"], modules = ["qtimageformats", "qttasktree"] }
+[tools.qt]
+version = "6.12.1"
+config_root = "{{config_root}}"
+builds = ["macos", "android_arm64_v8a"]
+modules = ["qtbase", "qtdeclarative", "qtimageformats"]
 ```
 
 Pin the plugin by a full commit SHA, as above, so every machine runs the same plugin code; `mise.lock` records the version alone. The archive URL needs no git on the machine, which a `#<commit>` git URL does. mise keeps an installed plugin when its URL changes, so after moving the pin, run `mise plugins install --force qt <new URL>` on each machine.
 
-The tool fits a task's own `tools` as well as `[tools]`. Use `[tool_alias]` to define the version and shared modules once so every task stays short and `mise prune` keeps tracking the version:
+The tool fits a task's own `tools` as well as `[tools]`. `[tool_alias]` names the version once, which keeps `mise prune` from taking it for unused, and a variable can hold the modules:
 
 ```toml
-[tool_alias.qt]
-backend = "vfox:qt[modules=qtimageformats qttasktree]"
-
 [tool_alias.qt.versions]
 current = "6.12.1"
 
+[vars]
+qt_modules = "qtbase qtdeclarative qtimageformats"
+
 [tasks.build-desktop]
-tools.qt = { version = "current", builds = ["macos"] }
+tools.qt = { version = "current", config_root = "{{config_root}}", builds = ["macos"], modules = "{{ vars.qt_modules }}" }
 
 [tasks.build-android]
-tools.qt = { version = "current", builds = ["macos", "android_arm64_v8a"] }
+tools.qt = { version = "current", config_root = "{{config_root}}", builds = ["macos", "android_arm64_v8a"], modules = "{{ vars.qt_modules }}" }
 ```
 
 The first task to run installs its builds, and the other adds its own to the same install.
 
 ## Options
 
-- **`builds`:** the builds to install, by the folder Qt's installer puts each in (required unless `docs` is set):
+A list may also be one string of names, separated by spaces or commas.
+
+- **`config_root`** (required): always `"{{config_root}}"`, which mise replaces by the project's folder. It tells the plugin which project an entry belongs to.
+- **`builds`:** the builds to install, by the folder Qt's installer puts each in:
 
   | System | Folders |
   | --- | --- |
@@ -44,27 +50,52 @@ The first task to run installs its builds, and the other adds its own to the sam
   | Android, from any system | `android_arm64_v8a`, `android_x86_64`, `android_armv7`, `android_x86` |
   | WebAssembly | `wasm_singlethread`, `wasm_multithread` |
 
-  An Android, iOS or WebAssembly build runs its tools through a desktop build of the same version, so name that desktop build alongside it.
-- **`modules`:** the add-on modules, a list or one string of names separated by spaces or commas, such as `"qtimageformats qttasktree"`. aqtinstall lists a build's modules with `aqt list-qt <host> <target> --modules <version> <arch>`.
-- **`docs`:** the documentation of the version. `true` installs all of Qt's own, about 100 MB to download: for every module of a Qt build its pages, its `.index` file, which `qdoc` reads to link into that module, and its `.qch` help file, with `qdoc`'s shared settings, plus the documentation of each module in `modules` that has one (and every add-on module when `modules` is `"all"`). `"all"` installs all of Qt's own and every documented add-on module without needing `modules = "all"`. A list or one string of module names, such as `"qtcore qtquick qtimageformats"`, installs the documentation of those modules alone: Qt's own modules as `aqt list-doc <host> <version>` names them, and add-on modules as `aqt list-doc <host> <version> --modules` names them (when `builds` is set, each named add-on must also be in `modules`). `qdoc`'s shared settings, the `qt5` archive, come with any list. A name that fits neither stops the install. `docs` can be set without `builds` (such as `qt = { version = "6.12.1", docs = "all" }`) to install documentation alone into the version's folder without exporting `QT_HOME` or `PATH`. Left out, no documentation is installed.
-- **`host_folder`:** the desktop build an Android, iOS or WebAssembly build runs its tools from. Must be a desktop build listed in `builds`; defaults to the first desktop build in `builds`.
+  An Android, iOS or WebAssembly build runs its tools from a desktop build of the same version, so name that one beside it.
+- **`modules`** (required with `builds`): the parts of each build, those of Qt itself, such as `qtbase`, `qtdeclarative`, `qtsvg`, `qttools` and `qttranslations`, as much as an add-on, such as `qtimageformats`. `qtbase` has to be among them. A part goes to every build of the entry that has it, so `icu` and `qtwayland`, which only Linux's builds have, may stand beside an Android build. A Linux build needs `icu` as well: without it, not even its `qmake` starts. An extension may name its version, such as `qtpdf@6.140.0`; without one, the newest comes. `"all"` names every part, the debug information included. A name that none of the builds has stops the install, and the error lists the names there are.
+- **`docs`:** the documentation of the version, with or without `builds`. `true` names all there is, that of the add-ons included. A list, such as `["qtcore", "qtquick"]`, names that of single modules, and `qdoc`'s shared settings, `qt5`, come with it. Here too an unknown name lists those there are.
+- **`host_folder`:** the desktop build that an Android, iOS or WebAssembly build runs its tools from, one that `builds` names. Left out, it is the first desktop build in `builds`.
 
-## Layout and Repair
+## What Comes and What Goes
 
-Every build of a version lies in one install folder, as `<install folder>/<version>/<folder>`, matching Qt's own installer layout so a cross-compiled build's `qmake` and `qtpaths` find their desktop build beside them. The documentation lies beside the version's folder, in `<install folder>/Docs/Qt-<version>`, and every build of the version then names it: `qmake -query QT_INSTALL_DOCS` answers that folder, and a build's own `doc` folder while no documentation is installed. Whenever mise decides whether the tool needs installing, the plugin compares what its options ask for with what the install holds, from its `.mise-qt.json` record and the builds' folders, with no network. When a build, a module or documentation is missing, or an Android, iOS or WebAssembly build was set up for another desktop build than `host_folder` now names, mise runs the install step again on the same folder, which adds just what is missing and sets such a build up anew. A record that cannot be read counts as empty, and the next install writes it again. A build whose `bin` folder is gone is removed with `aqt uninstall-qt` and installed again whole, since `aqtinstall` would take its remaining files for a full install. Nothing else is ever removed in place; `mise uninstall qt@<version>` or `mise prune` removes all builds of that version at once.
+Whenever mise checks the tool, at `mise install`, `mise run` and `mise exec`, the plugin compares what the install holds with what the projects name, without the network, and mise runs the install step again when the two differ:
+
+- **What the entry at hand names comes:** a missing build, a missing part, one whose install was stopped or whose `bin` folder is gone, and an Android, iOS or WebAssembly build that was set up for another desktop build.
+- **What no project names any more goes,** at the next check of any project: a part, a whole build, or documentation. A part leaves every build at once.
+- **A project counts from its first check on.** The install notes for each project what its `[tools]` and all of its tasks name, reads that again whenever one of the project's config files has changed, and forgets the project once its folder is gone. So a branch that names other modules costs a removal and an install each time you switch, though no download: aqtinstall keeps its archives.
+- **Where something cannot be done, the command fails with the reason,** and again at the next one, after everything else is done. An unknown name, or a task whose entry lacks `config_root`, stops it before anything changes.
+
+`mise uninstall qt@<version>` or `mise prune` removes a version whole.
+
+Two versions of one extension do not fit into one build. Where two projects name different ones, each check brings the version its own project names, so better name the same.
+
+## Betas
+
+Qt's online repository lists a beta under the number of the release it leads to. This plugin lists it under its real name, such as `6.13.0-beta1`, so that `mise outdated` and `latest` leave it out; `mise ls-remote qt --prerelease` shows it. On the disk its folder is `6.13.0`. Each beta replaces the one before it on Qt's server, and the release replaces the last, so an entry that names an old one gets an error in place of another version than it names. What is installed stays.
+
+## Layout
+
+Every build lies in `<install folder>/<version>/<folder>`, as Qt's own installer has it, so an Android, iOS or WebAssembly build finds its desktop build beside it. The documentation lies in `<install folder>/Docs/Qt-<version>`, and every build names it: `qmake -query QT_INSTALL_DOCS` answers that folder, and the build's own `doc` folder while there is none. The plugin's own notes are `.mise-qt.json` and `.needs` in the install folder.
 
 ## What It Hands On
 
-- **`QT_HOME`:** when `builds` is set, the version's folder, which holds its builds, with forward slashes on every system, so a build is `$QT_HOME/<folder>`. CMake takes `$QT_HOME/<folder>` as `CMAKE_PREFIX_PATH` or `QT_HOST_PATH`, or a mobile build's toolchain file, `$QT_HOME/<folder>/lib/cmake/Qt6/qt.toolchain.cmake`. The name follows `JAVA_HOME` and `ANDROID_HOME`; `QT_DIR` would steer CMake's `find_package(QT NAMES Qt6 Qt5)`, which reads an environment `<PackageName>_DIR`. Omitted for a docs-only entry without `builds`.
-- **`PATH`:** the `bin` folder of each desktop build the options name. An Android, iOS or WebAssembly build's programs are not for this machine, so they stay off `PATH`.
+An entry with `builds` sets these, and one with `docs` alone sets nothing:
+
+- **`QT_HOME`:** the version's folder, which holds its builds, with forward slashes on every system. CMake takes `$QT_HOME/<folder>` as `CMAKE_PREFIX_PATH` or `QT_HOST_PATH`, and `$QT_HOME/<folder>/lib/cmake/Qt6/qt.toolchain.cmake` as an Android or iOS build's toolchain file. The name follows `JAVA_HOME` and `ANDROID_HOME`; `QT_DIR` would steer CMake's `find_package(QT NAMES Qt6 Qt5)`, which reads an environment `<PackageName>_DIR`.
+- **`PATH`:** the `bin` folder of each desktop build the entry names. The programs of the other builds are not for this machine, so they stay off `PATH`.
 
 ## aqtinstall
 
-The plugin downloads the standalone `aqtinstall` release it was written for (`4.6.0`) into its cache folder on first use, checks it against the SHA-256 the plugin carries for each system, and removes older versions' programs from the cache once it is in place. A project never names `aqtinstall`. `aqtinstall` checks every Qt archive against Qt's `Updates.xml`, patches the installed Qt as Qt's Maintenance Tool does, and keeps verified archives in the same cache folder by Qt version so a reinstall downloads nothing it already has; `mise cache clear` empties it.
+On first use the plugin downloads the standalone `aqtinstall` it was written for, `5.0.1`, into its own folder, `aqt`, and checks it against the SHA-256 it carries for each system. `aqtinstall` checks every Qt archive against Qt's own checksums, patches the installed Qt as Qt's Maintenance Tool does, and keeps the archives in the plugin's cache folder by Qt version, so that nothing is downloaded twice; `mise cache clear` empties it.
+
+## Moving From 6.x
+
+- Put `config_root` on every entry, and Qt's own parts into `modules`: 6.x installed them all, `qtbase`, `qtdeclarative`, `qtsvg`, `qttools`, `qtdoc` and `qttranslations`, and on Linux `icu` and `qtwayland`.
+- `docs = "all"` is now `docs = true`.
+- Run `mise install --force qt` once. The install of 6.x has no record of its parts, so what you do not name would stay in it.
 
 ## Requirements
 
-mise 2026.12.2 or newer, whose `cmd.exec` takes the `shell` option that the plugin starts its programs with, on Linux, macOS, or Windows (AMD64 and ARM64).
+mise 2026.12.21 or newer, on Linux, macOS or Windows, AMD64 or ARM64. It has to be on `PATH`, since the plugin asks it what your projects name.
 
 ## Testing
 
@@ -74,7 +105,7 @@ Link the working copy in an isolated mise environment so it cannot touch your li
 export MISE_DATA_DIR=$(mktemp -d) MISE_CACHE_DIR=$(mktemp -d) MISE_CONFIG_DIR=$(mktemp -d) MISE_SHIMS_DIR=$(mktemp -d)
 mise plugins link qt .
 mise ls-remote qt
-printf '[tools]\nqt = { version = "6.12.1", builds = ["macos"] }\n' > mise.toml
+printf '[tools]\nqt = { version = "6.12.1", config_root = "{{config_root}}", builds = ["macos"], modules = ["qtbase"] }\n' > mise.toml
 mise install && mise exec -- qmake -query QT_VERSION
 ```
 
