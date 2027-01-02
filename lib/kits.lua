@@ -241,12 +241,12 @@ local function told(...)
     return #lines > 0 and table.concat(lines, "; ") or nil
 end
 
-local function ask(root, version, options)
+local function ask(root, version, options, is_after)
     local kits = read(root, version)
     local function work_of(entry, everyone)
         return plan(kits, entry, everyone)
     end
-    return kits, needs.entries(root, options, KEYS, work_of)
+    return kits, needs.entries(root, version, options, KEYS, work_of, is_after)
 end
 
 -- Returns all that is to be done, or nil. Asks nothing of a server.
@@ -318,7 +318,7 @@ function M.update(root, version, options)
     go_through(work.installs)
     -- mise checks once more at the end, and what another project gave up during a
     -- long install would fail this command.
-    kits, entry, everyone = ask(root, version, options)
+    kits, entry, everyone = ask(root, version, options, true)
     go_through(plan(kits, entry, everyone).removals)
     if #problems > 0 then
         error(table.concat(problems, "\n"), 0)
