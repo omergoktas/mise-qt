@@ -25,7 +25,8 @@ end
 -- hook's commands start elsewhere.
 local HERE = "."
 
-local ENV = os.getenv("MISE_ENV") or ""
+-- nil where it is not set: an empty one overrides what a .miserc.toml chooses.
+local ENV = os.getenv("MISE_ENV")
 
 -- Returns both tables in one, in which options win.
 local function filled(options, outer)
@@ -139,7 +140,7 @@ local function is_unchanged(files)
             return false
         end
     end
-    return next(files) ~= nil
+    return true
 end
 
 -- What the plugin has to remember lies in files that are made once and never
@@ -188,7 +189,7 @@ local function project_of(install, root, env)
     if type(root) ~= "string" or not file.exists(root) then
         error("the " .. TOOL .. ' tool needs config_root = "{{config_root}}"', 0)
     end
-    local words = env == "" and { root } or { root, env }
+    local words = { root, tostring(env) }
     return { root = root, env = env, path = note_of(install, words, ".json"), seen = note_of(install, words, ".seen") }
 end
 
@@ -202,8 +203,15 @@ function M.tells(install, options)
     return true
 end
 
-local SYSTEMS = { macos = "darwin", linux = "linux", windows = "windows" }
-local PROCESSORS = { x64 = "amd64", arm64 = "arm64" }
+local SYSTEMS = {
+    darwin = "darwin",
+    linux = "linux",
+    macos = "darwin",
+    unix = RUNTIME.osType == "windows" and "unix" or RUNTIME.osType,
+    win = "windows",
+    windows = "windows",
+}
+local PROCESSORS = { aarch64 = "arm64", amd64 = "amd64", arm64 = "arm64", x64 = "amd64", x86_64 = "amd64" }
 
 -- mise lists a task's entry for another system too, such as os = ["linux/x64"].
 -- What it may mean for this one counts.
@@ -267,6 +275,9 @@ end
 -- is_told is false.
 local function look(install, version, project, keys)
     local root, variables = project.root, { MISE_ENV = project.env }
+    if ENV and not project.env then
+        error("mise cannot be asked about " .. root .. " without the MISE_ENV that is set here", 0)
+    end
     local lists = { files = {}, versions = {}, outers = {}, tasks = {} }
     for _, config in ipairs(json.decode(ask(root, { "config", "ls", "--json" }, variables))) do
         lists.files[config.path] = digest(config.path)
@@ -319,7 +330,11 @@ function M.entries(install, version, options, keys, work_of, is_after)
     local project, asked = project_of(install, options.config_root, ENV), plain(options, keys)
     local everyone, seen_here = { is_partial = false }, nil
     local function here()
-        seen_here = seen_here or look_at_tasks(HERE, "--all")
+        if not seen_here then
+            local ok, seen = pcall(look_at_tasks, HERE, "--all")
+            seen_here = ok and seen or { named = {}, bare = {} }
+            everyone.is_partial = everyone.is_partial or not ok
+        end
         return seen_here
     end
     local function count(lists)
@@ -331,7 +346,7 @@ function M.entries(install, version, options, keys, work_of, is_after)
     end
     local function lists_of(whose, is_anew)
         local former = read(whose.seen)
-        if former and not is_anew and is_unchanged(former.files) then
+        if former and not is_anew and next(former.files) and is_unchanged(former.files) then
             return former, {}, false
         end
         local ok, lists, bare = pcall(look, install, version, whose, keys)
@@ -367,24 +382,27 @@ function M.entries(install, version, options, keys, work_of, is_after)
     refuse(trouble)
     know(project)
 
+    local function named()
+        return find(lists.outers, asked) or find(lists.tasks, asked)
+    end
+    local mine, noted = named(), nil
+
     -- An entry on the command line is a wish, which counts until a config file of
     -- its project changes. One that is over was asked for by a config that gave it
-    -- up during the install: mise still asks for it, and it counts for that
-    -- command alone.
-    local is_wish = false
+    -- up during the install: mise asks for it once more then, and it counts for
+    -- that command alone, until one asks by the config as it is now.
     for _, path in ipairs(file.list(notes_of(install))) do
-        local wish, is_hidden = nil, false
         if path:match("%.wish$") then
-            wish, is_hidden = read(path)
+            local wish, is_hidden = read(path)
+            local is_own = wish and wish.config_root == project.root and wish.env == ENV
+            local is_past = is_own and wish.is_over and mine
             everyone.is_partial = everyone.is_partial or is_hidden
-            if not is_hidden and not (wish and file.exists(wish.config_root) and is_unchanged(wish.files)) then
+            if wish and not is_past and file.exists(wish.config_root) and is_unchanged(wish.files) then
+                noted = is_own and equal(wish.entry, asked) and wish or noted
+                table.insert(everyone, not wish.is_over and wish.entry or nil)
+            elseif not is_hidden then
                 os.remove(path)
-                wish = nil
             end
-        end
-        if wish then
-            is_wish = is_wish or wish.config_root == project.root and wish.env == ENV and equal(wish.entry, asked)
-            table.insert(everyone, not wish.is_over and wish.entry or nil)
         end
     end
 
@@ -409,19 +427,16 @@ function M.entries(install, version, options, keys, work_of, is_after)
         end
         return entry
     end
-    local function named()
-        return find(lists.outers, asked) or find(lists.tasks, asked)
-    end
-    local mine = named() or is_wish and asked or second()
+    mine = mine or noted and not noted.is_over and asked or second()
     if not mine and not is_new then
         -- It may be from a config file that is new.
         lists, trouble = lists_of(project, true)
         refuse(type(trouble) == "table" and trouble or {})
         mine = named()
     end
-    if not mine and lists.is_told then
+    if not mine and not noted and lists.is_told then
         local wish = { config_root = project.root, env = ENV, files = lists.files, entry = asked, is_over = is_after or false }
-        local words, sums = { project.root, ENV }, {}
+        local words, sums = { project.root, tostring(ENV) }, {}
         for _, key in ipairs(keys) do
             table.insert(words, asked[key] or "")
         end
@@ -449,7 +464,7 @@ function M.entries(install, version, options, keys, work_of, is_after)
                 os.remove((path:gsub("json$", "seen")))
             else
                 -- One whose config cannot be read now keeps what it named.
-                local theirs, lacking = lists_of(project_of(install, other.config_root, other.env or ""))
+                local theirs, lacking = lists_of(project_of(install, other.config_root, other.env))
                 if type(lacking) == "table" and #lacking > 0 then
                     refuse(here().bare)
                 end
